@@ -15,6 +15,8 @@ has() { grep -q -- "$2" "$1"; }
 lacks() { ! grep -q -- "$2" "$1"; }
 
 for f in sdcard/*.sh sdcard/web/*.sh; do check "syntax $f" sh -n "$f"; done
+# The camera's BusyBox has no rmdir; a silent failure here froze the preview
+for f in sdcard/*.sh sdcard/web/*.sh; do check "no rmdir in $f" lacks "$f" '^[^#]*rmdir '; done
 
 # ---------------------------------------------------------------- helpers ---
 . sdcard/lib.sh

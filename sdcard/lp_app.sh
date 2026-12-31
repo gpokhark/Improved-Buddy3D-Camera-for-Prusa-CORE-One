@@ -297,11 +297,27 @@ if [ "$(get_setting ssh_enabled "0")" = "1" ]; then
         mkdir -p /root/.ssh && chmod 700 /root/.ssh
         tr -d '\r' < "$SD/ssh/authorized_keys" > /root/.ssh/authorized_keys
         chmod 600 /root/.ssh/authorized_keys
-        # The host key lives on the card so the fingerprint survives reboots
-        [ -s "$SD/ssh/host_ed25519_key" ] || /tmp/dropbearmulti dropbearkey -t ed25519 -f "$SD/ssh/host_ed25519_key" >/dev/null 2>&1
-        cp "$SD/ssh/host_ed25519_key" /tmp/ssh_host_key && chmod 600 /tmp/ssh_host_key
-        # -s: no password logins. Log to RAM, not the card.
-        supervise "$LOGFILE" /tmp/dropbearmulti dropbear -F -E -s -r /tmp/ssh_host_key -p 22 2>/tmp/dropbear.log
+        # The host key lives on the card so the fingerprint survives reboots.
+        # It is generated in RAM so the card's filesystem cannot break that.
+        HOSTKEY=$SD/ssh/host_ed25519_key
+        rm -f /tmp/ssh_host_key
+        if [ -s "$HOSTKEY" ]; then
+            cp "$HOSTKEY" /tmp/ssh_host_key
+        elif /tmp/dropbearmulti dropbearkey -t ed25519 -f /tmp/ssh_host_key >/tmp/dropbear.log 2>&1; then
+            cp /tmp/ssh_host_key "$HOSTKEY" || log_err "Could not save the SSH host key to the card"
+        else
+            log_err "SSH host key generation failed: $(tail -3 /tmp/dropbear.log)"
+        fi
+        chmod 600 /tmp/ssh_host_key
+        # -s: no password logins. Output goes to RAM; on failure the last
+        # lines are copied to the boot log so the web UI can show them.
+        run_dropbear() {
+            /tmp/dropbearmulti dropbear -F -s -r /tmp/ssh_host_key -p 22 >/tmp/dropbear.log 2>&1
+            _db_rc=$?
+            [ $_db_rc -ne 0 ] && tail -5 /tmp/dropbear.log | while read -r line; do log_err "dropbear: $line"; done
+            return $_db_rc
+        }
+        supervise "$LOGFILE" run_dropbear
         log "SSH server started on port 22"
     fi
 fi
@@ -319,7 +335,7 @@ log "Web server started (PID $!)"
 
 mkdir -p $SD/snapshots $SD/timelapse
 SNAPSHOT_LOCK=/tmp/buddy_snapshot.lock
-rmdir "$SNAPSHOT_LOCK" 2>/dev/null
+rm -rf "$SNAPSHOT_LOCK"
 
 log "Starting snapshot capture"
 # Copy snapshot_grabber and libjpeg to /tmp (FAT32 has no execute permissions)
@@ -375,7 +391,7 @@ fi
             done
             kill -0 $SG_PID 2>/dev/null && kill -9 $SG_PID 2>/dev/null
             wait $SG_PID 2>/dev/null
-            rmdir "$SNAPSHOT_LOCK" 2>/dev/null
+            rm -rf "$SNAPSHOT_LOCK"
         fi
         sleep 5
     done

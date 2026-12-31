@@ -25,6 +25,10 @@ A set of SD card files that replace the cloud-dependent behavior of the **Prusa 
 - **Web UI password** -- optional HTTP Basic Auth to protect settings
 - **No permanent changes** -- every boot restores factory config first, then applies your settings on top
 
+## Tested On
+
+A CORE One Buddy3D camera (hardware `NB.1.1.0`) with Prusa firmware `3.1.7` and an exFAT card. Confirmed on 2026-12-31: web UI, live preview, `/still.jpg`, RTSP video, night mode buttons and SSH. Not yet confirmed on a camera: LAN only mode, restart of the print timelapse listener, and print timelapse itself.
+
 ## Hardware
 
 | Component | Detail |
@@ -42,7 +46,7 @@ A set of SD card files that replace the cloud-dependent behavior of the **Prusa 
 ### 1. Prepare the SD Card
 
 - Use a microSD card (any size, 4 GB is plenty)
-- **Format as FAT32** (important -- the camera cannot read exFAT or NTFS)
+- **Format as FAT32 or exFAT** (not NTFS). exFAT was tested with firmware 3.1.7; if an older firmware ignores the card, use FAT32
 
 ### 2. Copy Files
 
@@ -51,12 +55,15 @@ Copy the contents of the `sdcard/` directory to the **root** of the SD card:
 ```
 SD card root (e.g., D:\)
 +-- lp_app.sh
++-- lib.sh
 +-- web/
 |   +-- server.sh
 |   +-- handler.sh
 +-- bin/
 |   +-- print_timelapse
 |   +-- snapshot_grabber
+|   +-- libjpeg.so.8
+|   +-- dropbearmulti
 +-- tools/
 |   +-- compile_timelapse.sh
 +-- docs/
@@ -90,7 +97,26 @@ Connect to the `Buddy3D-XXXX` network from your phone or PC (although note that 
 
 **LAN only** (Settings page) blocks Prusa cloud and firmware updates and removes the default route about 30 seconds after WiFi connects, which leaves time for one clock sync. Set a local NTP server if your router offers one. The Prusa app will not work, and the camera is only reachable from its own subnet.
 
-**SSH** (Security page, off by default): put your public key in `ssh/authorized_keys` on the SD card, turn SSH on, restart, then `ssh root@<camera-ip>`. There is no password login. The host key is created on the card at first start.
+**SSH** (Security page, off by default). There is no password login.
+
+1. With the card in your computer, copy your public key to it (adjust the card's path):
+
+   ```bash
+   mkdir -p /Volumes/Untitled/ssh
+   cp ~/.ssh/id_ed25519.pub /Volumes/Untitled/ssh/authorized_keys
+   ```
+
+2. Insert the card, boot, turn **SSH Access** on in the Security page and restart.
+3. Connect with `ssh root@<camera-ip>`, or add this to `~/.ssh/config` and run `ssh prusa-buddy`:
+
+   ```
+   Host prusa-buddy
+     HostName <camera-ip>
+     User root
+     IdentityFile ~/.ssh/id_ed25519
+   ```
+
+The host key is created on the card at first start. Memory is tight (about 4.5 MB was available shortly after boot with sessions open), so close sessions when done and leave SSH off if you do not need it. If it will not start, the Boot log shows the server's error.
 
 **Stills:** `/still.jpg` takes a new frame on each request and uses the web password if one is set. During a print it returns the latest cached frame so the timelapse keeps the camera. `/snapshot.jpg` is the cached preview and needs no password.
 
@@ -112,9 +138,9 @@ This works because `lp_app.sh` restores factory configuration files every boot b
 | **Status** | System dashboard -- uptime, temperature, memory, disk usage, network, services, active print |
 | **Media** | Browse and download snapshots, timelapse frames, and print timelapse sessions |
 | **Settings** | Camera name, volume, audio mode, IR/night mode, video quality, RTSP, cloud, OTA updates |
-| **Capture** | Live JPEG preview, take snapshots, configure timelapse intervals, print timelapse settings |
+| **Capture** | Live JPEG preview, night mode, take snapshots, configure timelapse intervals, print timelapse settings |
 | **Network** | WiFi signal, SSID, IP info, DHCP/static toggle, NTP server |
-| **Security** | Web UI password, telnet toggle |
+| **Security** | Web UI password, SSH and telnet toggles |
 | **Logs** | Log viewer for boot, web, print timelapse, and camera logs |
 
 ## Print Timelapse
@@ -311,12 +337,16 @@ Any stock sound without a matching file in `sounds/` plays normally.
 | Web UI | `http://<camera-ip>/` | Settings, snapshots, system dashboard |
 | RTSP | `rtsp://<camera-ip>/live` | Live video (VLC, Home Assistant, etc.) |
 | Telnet | `telnet <camera-ip>` port 23 | Root shell (disabled by default) |
+| SSH | `ssh root@<camera-ip>` port 22 | Root shell, key login only (disabled by default) |
+| Fresh JPEG | `http://<camera-ip>/still.jpg` | Uses the web password if set |
 
 ## SD Card File Layout (at runtime)
 
 ```
 SD card root
 +-- lp_app.sh                     # Boot script (entry point)
++-- lib.sh                        # Shell helpers used by the boot script and web handler
++-- ssh/                          # authorized_keys (yours) and the host key
 +-- buddy_settings.ini            # User settings (auto-created on first boot)
 +-- hosts.factory                  # Backup of original /etc/hosts
 +-- xhr_config.ini.factory         # Backup of original camera config
@@ -325,6 +355,8 @@ SD card root
 |   +-- handler.sh                # HTTP request router + page generator
 +-- bin/
 |   +-- print_timelapse            # UDP listener for printer metrics
+|   +-- dropbearmulti              # SSH server
+|   +-- libjpeg.so.8               # JPEG library for snapshot_grabber
 |   +-- snapshot_grabber           # JPEG capture from video pipeline
 +-- tools/
 |   +-- compile_timelapse.sh       # PC-side ffmpeg wrapper for video compilation
@@ -343,7 +375,7 @@ SD card root
 
 ## Building from Source
 
-The `src/` directory contains the C source code for the two ARM binaries. These are pre-compiled in `sdcard/bin/` -- you only need to rebuild if you modify the source.
+The `src/` directory contains the C source for two ARM binaries and the build script for the SSH server. All are pre-compiled in `sdcard/bin/` -- you only need to rebuild if you modify the source.
 
 ### print_timelapse
 
@@ -412,8 +444,9 @@ The web UI is a shell-script HTTP server -- `server.sh` configures BusyBox `inet
 - **No on-device video encoding** -- the RV1103 has only ~7 MB free RAM, not enough for ffmpeg
 - **Single-threaded web server** -- inetd spawns one handler per connection, sequentially
 - **No HTTPS** -- all traffic is plaintext (local network only)
-- **FAT32 only** -- the camera cannot read exFAT or NTFS SD cards
-- **No execute bit on FAT32** -- all scripts are invoked via `sh /path/to/script.sh`; binaries are copied to `/tmp` and `chmod +x`'d at runtime
+- **No NTFS** -- use FAT32 or exFAT SD cards
+- **Night mode buttons need a restart** -- switch instantly from the Prusa app or the camera button
+- **No execute bit on FAT32/exFAT** -- all scripts are invoked via `sh /path/to/script.sh`; binaries are copied to `/tmp` and `chmod +x`'d at runtime
 
 ## License
 

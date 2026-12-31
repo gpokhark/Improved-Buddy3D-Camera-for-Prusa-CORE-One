@@ -40,6 +40,27 @@ Read by the owner on 2026-12-31.
 
 Written by firmware 3.1.7 to an exFAT SD card, so the camera can write exFAT. It reports a fan and no motors.
 
+## Observed on the running camera
+
+Read over SSH on 2026-12-31 with this overlay installed.
+
+- `MemAvailable` was about 4.5 MB one minute after boot, with SSH sessions open.
+- The stock app runs as `lp_app --noshell --log2file /mnt/sdcard/logs`.
+- The stock startup runs `lp_app.sh` from a copy in `/tmp`.
+- An exFAT card boots the overlay. It is mounted without execute permission.
+- `MemTotal` is 34328 kB. 24576 kB of it is reserved as contiguous memory (CMA), mostly in use while video runs.
+- BusyBox has no `rmdir`, `mkswap` or `losetup`.
+
+## Swap: not possible
+
+Checked on 2026-12-31 (kernel 5.10.110, firmware 3.1.7). The SD card cannot be used as extra RAM.
+
+- `/proc/swaps` does not exist and `SwapTotal` is 0 kB, so the kernel has no swap support. That rules out a swap file, a swap partition and zram swap.
+- `/sbin/swapon` and `swapoff` are present, but have nothing to act on. `mkswap` is missing.
+- Changing this needs a rebuilt and flashed kernel, for which no recovery method is documented.
+
+To recheck after a firmware update: `cat /proc/swaps`.
+
 ## Reported
 
 | Component | Detail | Source |
@@ -63,4 +84,4 @@ Written by firmware 3.1.7 to an exFAT SD card, so the camera can write exFAT. It
 ## Still to collect
 
 - Boot log over serial while power-cycling
-- From a shell on the camera: `/proc/cpuinfo`, `/proc/meminfo`, `/proc/mtd`, `uname -a`
+- Over SSH: `/proc/cpuinfo`, `/proc/meminfo`, `/proc/mtd`, `uname -a`

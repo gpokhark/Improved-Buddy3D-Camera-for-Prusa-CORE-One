@@ -1039,7 +1039,7 @@ HTMLEOF
                     done
                     kill -9 $SG_PID 2>/dev/null
                     wait $SG_PID 2>/dev/null
-                    rmdir "$LOCK" 2>/dev/null
+                    rm -rf "$LOCK"
                     [ -s "$OUT" ] && IMG=$OUT && SOURCE=fresh
                     break
                 fi
