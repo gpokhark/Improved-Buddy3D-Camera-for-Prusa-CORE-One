@@ -140,7 +140,9 @@ set_night_mode() {
     _had_banner=""
     [ -f /tmp/buddy_settings_changed ] && _had_banner=1
     update_setting night_mode "$1" || return 1
-    if [ -x "$NIGHT_HELPER" ] && "$NIGHT_HELPER" "$1"; then
+    _nm_now=$1
+    [ "$1" = custom ] && _nm_now=$(night_first_choice)
+    if [ -x "$NIGHT_HELPER" ] && "$NIGHT_HELPER" "$_nm_now"; then
         # Already applied, so this change needs no restart
         [ -n "$_had_banner" ] || rm -f /tmp/buddy_settings_changed
         web_log "Night mode switched to $1"
@@ -570,7 +572,7 @@ HTMLEOF
 # ---- SETTINGS PAGE ----
 /settings)
     CAMERA_NAME=$(html_escape "$(get_setting camera_name 'Buddy3D Camera')")
-    NIGHT_MODE=$(night_mode_current)
+    NIGHT_MODE=$(night_mode_shown)
     RTSP_MODE=$(get_setting rtsp_server_mode "2")
     VIDEO_QUALITY=$(get_setting video_quality "6")
     VOLUME=$(get_setting volume "40")
@@ -580,7 +582,8 @@ HTMLEOF
     CLOUD_ENABLED=$(get_setting cloud_enabled "0")
 
     IR_AUTO="" IR_DAY="" IR_NIGHT=""
-    case "$NIGHT_MODE" in day) IR_DAY="selected";; night) IR_NIGHT="selected";; *) IR_AUTO="selected";; esac
+    IR_CUSTOM=""
+    case "$NIGHT_MODE" in day) IR_DAY="selected";; night) IR_NIGHT="selected";; custom) IR_CUSTOM="selected";; *) IR_AUTO="selected";; esac
 
     RTSP_CHK="" ; [ "$RTSP_MODE" = "2" ] && RTSP_CHK="checked"
     CLOUD_CHK="" ; [ "$CLOUD_ENABLED" = "1" ] && CLOUD_CHK="checked"
@@ -642,6 +645,7 @@ application_exit.wav</code>
 <option value="auto" ${IR_AUTO}>Auto</option>
 <option value="day" ${IR_DAY}>Day (off)</option>
 <option value="night" ${IR_NIGHT}>Night (on)</option>
+<option value="custom" ${IR_CUSTOM}>Custom limits (set on Capture page)</option>
 </select>
 </div>
 <div class="setting">
@@ -701,9 +705,9 @@ HTMLEOF
     update_setting camera_name "$CN" || SAVE_FAILED=1
     NM=$(get_field night_mode)
     case "$NM" in
-        auto|day|night)
+        auto|day|night|custom)
             # Only switch when the choice differs from what is running
-            if [ "$NM" = "$(night_mode_current)" ]; then
+            if [ "$NM" = "$(night_mode_shown)" ]; then
                 update_setting night_mode "$NM" || SAVE_FAILED=1
             else
                 set_night_mode "$NM" || SAVE_FAILED=1
@@ -824,7 +828,14 @@ HTMLEOF
     CAM_IP=$(ifconfig wlan0 2>/dev/null | grep 'inet addr' | sed 's/.*addr:\([^ ]*\).*/\1/')
 
     IR_AUTO_CLASS="btn-outline" IR_DAY_CLASS="btn-outline" IR_NIGHT_CLASS="btn-outline"
-    case "$(night_mode_current)" in day) IR_DAY_CLASS="";; night) IR_NIGHT_CLASS="";; *) IR_AUTO_CLASS="";; esac
+    IR_CUSTOM_CLASS="btn-outline"
+    case "$(night_mode_shown)" in day) IR_DAY_CLASS="";; night) IR_NIGHT_CLASS="";; custom) IR_CUSTOM_CLASS="";; *) IR_AUTO_CLASS="";; esac
+    NIGHT_ABOVE=$(night_limit night_above 25)
+    NIGHT_BELOW=$(night_limit night_below 23)
+    LIGHT_NOW=$(light_level || echo "unknown")
+    NIGHT_NOW=$(night_mode_current)
+    LIMIT_ERROR=""
+    case "$QUERY_STRING" in *error=limits*) LIMIT_ERROR="Not saved: use whole numbers from 1 to 32, with Night above at least 2 higher than Day below." ;; esac
 
     send_headers "200 OK" "text/html"
     html_header "capture" "Capture"
@@ -852,8 +863,17 @@ setInterval(function(){
 <button type="submit" name="night_mode" value="auto" class="btn ${IR_AUTO_CLASS}">Auto</button>
 <button type="submit" name="night_mode" value="day" class="btn ${IR_DAY_CLASS}">Day</button>
 <button type="submit" name="night_mode" value="night" class="btn ${IR_NIGHT_CLASS}">Night</button>
+<button type="submit" name="night_mode" value="custom" class="btn ${IR_CUSTOM_CLASS}">Custom</button>
 </form>
 <div style="margin-top:8px;font-size:.8em;color:#667">Switches immediately and is kept after a restart.</div>
+<hr class="sep">
+<form method="POST" action="/save/nightlimits">
+<div class="setting"><label>Night above<span class="hint">Custom mode turns night on above this</span></label><input type="number" name="night_above" min="3" max="32" value="${NIGHT_ABOVE}"></div>
+<div class="setting"><label>Day below<span class="hint">and back to day below this</span></label><input type="number" name="night_below" min="1" max="30" value="${NIGHT_BELOW}"></div>
+<button type="submit" class="btn btn-outline">Save Limits</button>
+</form>
+<div style="margin-top:8px;font-size:.8em;color:#d98">${LIMIT_ERROR}</div>
+<div style="margin-top:8px;font-size:.8em;color:#667">Light reading now: <b>${LIGHT_NOW}</b> (higher is darker). Camera is in <b>${NIGHT_NOW}</b> mode. Auto uses 25 and 23.</div>
 </div>
 
 <div class="card">
@@ -1034,11 +1054,30 @@ HTMLEOF
     SAVE_FAILED=0
     NM=$(get_field night_mode)
     case "$NM" in
-        auto|day|night) set_night_mode "$NM" || SAVE_FAILED=1 ;;
+        auto|day|night|custom) set_night_mode "$NM" || SAVE_FAILED=1 ;;
         *) SAVE_FAILED=1 ;;
     esac
     sync
     save_redirect "/capture"
+    ;;
+
+# ---- SAVE NIGHT MODE LIMITS ----
+/save/nightlimits)
+    ABOVE=$(get_field night_above)
+    BELOW=$(get_field night_below)
+    if ! valid_night_limits "$ABOVE" "$BELOW"; then
+        send_redirect "/capture?saved=0&error=limits"
+    else
+        SAVE_FAILED=0
+        _had_banner=""
+        [ -f /tmp/buddy_settings_changed ] && _had_banner=1
+        update_setting night_above "$ABOVE" || SAVE_FAILED=1
+        update_setting night_below "$BELOW" || SAVE_FAILED=1
+        # The running loop picks these up, so no restart is needed
+        [ -n "$_had_banner" ] || rm -f /tmp/buddy_settings_changed
+        sync
+        save_redirect "/capture"
+    fi
     ;;
 
 # ---- FRESH JPEG ON REQUEST ----

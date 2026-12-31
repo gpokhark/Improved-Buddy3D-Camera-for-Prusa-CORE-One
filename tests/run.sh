@@ -40,6 +40,25 @@ for pair in ':auto' 'ir_mode=1:auto' 'ir_mode=0:day' 'ir_mode=2:night' 'night_mo
 done
 check "firmware codes" test "$(night_mode_code day)$(night_mode_code night)$(night_mode_code auto)" = 123
 
+echo 'night_mode=custom' > "$SETTINGS"
+CONFIG=$T/nm.cfg; LIGHT_ADC=$T/nm.adc; NIGHT_HELPER=$T/helper
+# the fake helper records the call and updates the camera config like lp_app
+printf '#!/bin/sh\necho "$1" >> "%s/nm.log"; case $1 in day) c=1;; night) c=2;; esac; echo ir_mode=$c > "%s"\n' "$T" "$CONFIG" > "$NIGHT_HELPER"; chmod +x "$NIGHT_HELPER"
+echo ir_mode=3 > "$CONFIG"
+for pair in 394:1 908:19 973:26 946:22 1023:33 0:0; do
+    echo "${pair%:*}" > "$LIGHT_ADC"
+    check "light level for adc ${pair%:*}" test "$(light_level)" = "${pair#*:}"
+done
+NA_STATE=""
+echo 908 > "$LIGHT_ADC"; night_auto_step; check "custom picks day at once" test "$NA_STATE" = day
+echo 1000 > "$LIGHT_ADC"; for i in 1 2 3 4; do night_auto_step; done; check "four dark readings are not enough" test "$NA_STATE" = day
+night_auto_step; check "fifth dark reading gives night" test "$NA_STATE" = night
+echo 960 > "$LIGHT_ADC"; for i in 1 2 3 4 5 6; do night_auto_step; done; check "between the limits keeps night" test "$NA_STATE" = night
+echo ir_mode=1 > "$CONFIG"; night_auto_step; check "outside change is undone" grep -q ir_mode=2 "$CONFIG"
+echo night_mode=auto > "$SETTINGS"; : > "$T/nm.log"
+if night_auto_step; then r=1; else r=0; fi
+check "loop is idle outside custom" test "$r$(wc -c < "$T/nm.log" | tr -d ' ')" = 00
+
 # ------------------------------------------------------------ web handler ---
 SD=$T/sd; TMP=$T/tmp
 mkdir -p "$SD/snapshots" "$SD/timelapse/s1" "$SD/logs" "$TMP"
@@ -69,6 +88,20 @@ check "night mode saved" has "$SD/buddy_settings.ini" '^night_mode=night$'
 check "night mode switched live" has "$T/switched" '^night$'
 check "live switch needs no restart" test ! -e "$TMP/buddy_settings_changed"
 post /save/irmode night_mode=bogus; check "bad night mode rejected" lacks "$SD/buddy_settings.ini" 'bogus'
+# custom limits
+echo 908 > "$T/adc"
+sed "s|^LIGHT_ADC=.*|LIGHT_ADC=$T/adc|" "$SD/lib.sh" > "$T/lib" && mv "$T/lib" "$SD/lib.sh"
+post /save/nightlimits 'night_above=20&night_below=16'
+check "limits saved" has "$SD/buddy_settings.ini" '^night_above=20$'
+for bad in 'night_above=16&night_below=20' 'night_above=40&night_below=2' 'night_above=x&night_below=2' 'night_above=20&night_below=19'; do
+    post /save/nightlimits "$bad"; check "limits refused: $bad" has "$T/out" 'error=limits'
+done
+check "refused limits not saved" lacks "$SD/buddy_settings.ini" '=40$'
+: > "$T/switched"
+post /save/irmode night_mode=custom
+check "custom starts from the current light" has "$T/switched" '^day$'
+get /capture; check "capture page shows the reading" has "$T/out" 'Light reading now: <b>19</b>'
+
 post /save/security 'ssh_enabled=1'; check "ssh toggle saved" has "$SD/buddy_settings.ini" '^ssh_enabled=1$'
 post /save/settings 'lan_only=1&cloud_enabled=1&ota_updates_enabled=1'
 check "lan only saved" has "$SD/buddy_settings.ini" '^lan_only=1$'

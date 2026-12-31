@@ -81,7 +81,7 @@ refresh_snapshot() {
 }
 
 # ----------------------------------------------------------- night mode ---
-# The overlay stores night_mode=auto|day|night. Firmware 3.1.7 numbers ir_mode
+# The overlay stores night_mode=auto|day|night|custom. Firmware 3.1.7 numbers ir_mode
 # 1 (day), 2 (night), 3 (auto) in xhr_config.ini.
 NIGHT_HELPER=/tmp/night_mode
 
@@ -94,11 +94,12 @@ night_mode_setting() {
             2) _nm=night ;;
         esac
     fi
-    case "$_nm" in day|night) echo "$_nm" ;; *) echo auto ;; esac
+    case "$_nm" in day|night|custom) echo "$_nm" ;; *) echo auto ;; esac
 }
 
 night_mode_code() {
-    case "$1" in day) echo 1 ;; night) echo 2 ;; *) echo 3 ;; esac
+    # custom boots in day; the loop in lp_app.sh then takes over
+    case "$1" in day|custom) echo 1 ;; night) echo 2 ;; *) echo 3 ;; esac
 }
 
 # The mode in use now, which the Prusa app or camera button may have changed.
@@ -109,4 +110,71 @@ night_mode_current() {
         3) echo auto ;;
         *) night_mode_setting ;;
     esac
+}
+
+# What the web page shows as selected.
+night_mode_shown() {
+    if [ "$(night_mode_setting)" = custom ]; then echo custom; else night_mode_current; fi
+}
+
+# ---------------------------------------------- custom night mode limits ---
+# The stock app's limits are fixed, so "custom" holds it in day or night and
+# switches from here, using the same sensor and the same darkness number.
+LIGHT_ADC=/sys/bus/iio/devices/iio:device0/in_voltage1_raw
+
+# Darkness number, about 0 to 33, higher is darker (light sensor type 1):
+# v = adc * 1.8 / 1024 - 0.41, level = 10 * v / (1.8 - v)
+light_level() {
+    _ll_adc=$(cat "$LIGHT_ADC" 2>/dev/null)
+    case "$_ll_adc" in ''|*[!0-9]*) return 1 ;; esac
+    _ll_uv=$((_ll_adc * 1800000 / 1024 - 410000))
+    [ "$_ll_uv" -lt 0 ] && _ll_uv=0
+    echo $((10 * _ll_uv / (1800000 - _ll_uv)))
+}
+
+# night_limit night_above|night_below <default>
+night_limit() {
+    _nl=$(grep "^$1=" "$SETTINGS" 2>/dev/null | tail -1 | cut -d= -f2 | tr -d '\r')
+    case "$_nl" in ''|*[!0-9]*) _nl=$2 ;; esac
+    echo "$_nl"
+}
+
+# valid_night_limits <above> <below>: whole numbers with a gap of 2 or more,
+# which stops the camera flickering between modes.
+valid_night_limits() {
+    case "$1$2" in *[!0-9]*) return 1 ;; esac
+    [ -n "$1" ] && [ -n "$2" ] && [ ${#1} -le 2 ] && [ ${#2} -le 2 ] &&
+        [ "$1" -le 32 ] && [ "$2" -ge 1 ] && [ $(($1 - $2)) -ge 2 ]
+}
+
+# The mode to start with on entering custom.
+night_first_choice() {
+    if [ "$(light_level || echo 0)" -gt "$(night_limit night_above 25)" ]; then echo night; else echo day; fi
+}
+
+# One reading. Returns 1 when custom is not selected. State is kept in NA_*.
+night_auto_step() {
+    if [ "$(night_mode_setting)" != custom ]; then
+        NA_STATE=""
+        return 1
+    fi
+    _na_level=$(light_level) || return 0
+    if [ -z "$NA_STATE" ]; then
+        NA_STATE=$(night_first_choice)
+        NA_DARK=0
+        NA_BRIGHT=0
+    elif [ "$_na_level" -gt "$(night_limit night_above 25)" ]; then
+        NA_DARK=$((NA_DARK + 1))
+        NA_BRIGHT=0
+        [ "$NA_DARK" -ge 5 ] && NA_STATE=night
+    elif [ "$_na_level" -lt "$(night_limit night_below 23)" ]; then
+        NA_BRIGHT=$((NA_BRIGHT + 1))
+        NA_DARK=0
+        [ "$NA_BRIGHT" -ge 5 ] && NA_STATE=day
+    fi
+    # Also undoes a change made by the Prusa app or the camera button
+    if [ "$(night_mode_current)" != "$NA_STATE" ] && [ -x "$NIGHT_HELPER" ]; then
+        "$NIGHT_HELPER" "$NA_STATE"
+    fi
+    return 0
 }

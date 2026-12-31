@@ -87,7 +87,9 @@ Example: adc 908 gives 19, which matched the app's log.
 
 A change needs 5 readings past a limit. A reading past the opposite limit resets the count; readings between the limits do not. In night mode the IR LEDs run at PWM duty 8000 (80% of the period reported by buddy3d-local).
 
-**Adjusting.** The limits are constants in the program (`get_ambient_light_threshold`). No config key, AT command or Modbus register for them was found. Changing them would mean patching the app. An alternative, not built, is for the overlay to read the ADC itself and switch with `/tmp/night_mode day|night` using its own limits.
+**Adjusting.** The stock limits are constants in the program (`get_ambient_light_threshold`). No config key, AT command or Modbus register for them was found. The overlay's `night_mode=custom` works around that: `night_auto_step` in `sdcard/lib.sh` reads the ADC, applies `night_above` and `night_below`, and holds the app in day or night.
+
+Tested on 2026-12-31: with custom limits the camera changed between night and day as expected, and the app logged no `IRLED AUTO` lines while held in day or night, so its own switching was not running. The lines resumed on returning to Auto.
 
 **Checking a live reading** in Auto mode, over SSH:
 

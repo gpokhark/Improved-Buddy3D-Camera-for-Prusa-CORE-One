@@ -14,7 +14,7 @@ A set of SD card files that replace the cloud-dependent behavior of the **Prusa 
 - **LAN only mode** -- remove the camera's route to the internet altogether
 - **SSH** -- optional key-only remote shell
 - **Fresh JPEG on request** -- `http://<camera-ip>/still.jpg`
-- **Night mode buttons** -- switch Auto, Day or Night instantly from the Capture page
+- **Night mode buttons** -- switch Auto, Day, Night or Custom (your own light limits) instantly from the Capture page
 - **OTA firmware updates** -- independent toggle to allow or block Prusa firmware updates
 - **WiFi AP fallback** -- automatic access point if WiFi isn't configured, with a dedicated setup page
 - **Print timelapse** -- automatically capture snapshots during prints by listening for printer metrics over UDP
@@ -156,7 +156,13 @@ The stock Prusa app does the switching; this overlay only selects Auto, Day or N
 | Night to day (IR LEDs off) | Below **23** for 5 readings |
 | No change | 23 to 25 |
 
-The gap stops the camera flickering between modes at dusk. **The limits cannot be adjusted:** they are fixed in Prusa's program, with no setting or command for them. If Auto switches at the wrong time, choose Day or Night on the Capture page. Details and formula: [docs/hardware.md](docs/hardware.md#auto-night-mode).
+The gap stops the camera flickering between modes at dusk. These limits are fixed in Prusa's program.
+
+### Custom limits
+
+To switch at different light levels, set **Night above** and **Day below** on the Capture page and choose **Custom**. The page shows the current light reading, so you can pick limits from what you see by day and at dusk. Use whole numbers from 1 to 32 with a gap of at least 2.
+
+In Custom mode the overlay holds Prusa's program in Day or Night and does the switching itself, the same way (a reading every 2 seconds, 5 readings to switch), so the two never compete. The Prusa app will show Day or Night, and a change made there or with the camera button is undone within seconds. Select another mode to hand control back. Details: [docs/hardware.md](docs/hardware.md#auto-night-mode).
 
 ## Print Timelapse
 
