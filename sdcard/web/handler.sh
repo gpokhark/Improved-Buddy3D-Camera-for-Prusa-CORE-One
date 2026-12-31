@@ -9,6 +9,8 @@ CONFIG=/userdata/xhr_config.ini
 HOSTS=/etc/hosts
 WEBLOG=$SD/logs/web_access.log
 
+. $SD/lib.sh
+
 web_log() {
     echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$WEBLOG" 2>/dev/null
 }
@@ -96,7 +98,8 @@ send_redirect() { printf "HTTP/1.0 302 Found\r\nLocation: $1\r\nConnection: clos
 
 update_setting() {
     KEY="$1"
-    VAL="$2"
+    # A newline in a value would add extra settings lines
+    VAL=$(printf '%s' "$2" | tr -d '\r\n')
     TMP_SETTINGS="${SETTINGS}.tmp.$$"
 
     # Ensure parent directory and file exist and are writable.
@@ -150,7 +153,7 @@ check_auth() {
     WEB_PASS=$(get_setting web_password "")
     [ -z "$WEB_USER" ] && return 0
 
-    EXPECTED=$(echo -n "${WEB_USER}:${WEB_PASS}" | uuencode -m - | sed -n '2p')
+    EXPECTED=$(b64 "${WEB_USER}:${WEB_PASS}")
 
     if [ "$AUTH_HEADER" != "$EXPECTED" ]; then
         web_log "AUTH FAILED for $METHOD $REQUEST_PATH"
@@ -406,7 +409,8 @@ case "$REQUEST_PATH" in
     # Service status
     RTSP_MODE=$(get_setting rtsp_server_mode "2")
     CLOUD_ENABLED=$(get_setting cloud_enabled "0")
-    TEL_ENABLED=$(get_setting telnet_enabled "1")
+    TEL_ENABLED=$(get_setting telnet_enabled "0")
+    [ "$(get_setting lan_only "0")" = "1" ] && CLOUD_ENABLED=0
     TL_ENABLED=$(get_setting timelapse_enabled "0")
     PT_ENABLED=$(get_setting pt_enabled "0")
 
@@ -566,6 +570,7 @@ HTMLEOF
 
     RTSP_CHK="" ; [ "$RTSP_MODE" = "2" ] && RTSP_CHK="checked"
     CLOUD_CHK="" ; [ "$CLOUD_ENABLED" = "1" ] && CLOUD_CHK="checked"
+    LAN_CHK="" ; [ "$(get_setting lan_only "0")" = "1" ] && LAN_CHK="checked"
     OTA_ENABLED=$(get_setting ota_updates_enabled "1")
     OTA_CHK="" ; [ "$OTA_ENABLED" = "1" ] && OTA_CHK="checked"
     PRUSA_TOKEN=$(html_escape "$(get_setting prusa_token '')")
@@ -638,6 +643,10 @@ application_exit.wav</code>
 <div class="card">
 <h2>Cloud</h2>
 <div class="setting">
+<label>LAN Only<span class="hint">No internet at all: blocks cloud and updates whatever is set below. Applies after restart</span></label>
+<label class="toggle"><input type="checkbox" name="lan_only" value="1" ${LAN_CHK}><span class="sl"></span></label>
+</div>
+<div class="setting">
 <label>Cloud Access<span class="hint">Allow connections to Prusa servers</span></label>
 <label class="toggle"><input type="checkbox" name="cloud_enabled" value="1" ${CLOUD_CHK}><span class="sl"></span></label>
 </div>
@@ -698,6 +707,11 @@ HTMLEOF
     OE=$(get_field ota_updates_enabled)
     [ -z "$OE" ] && OE=0
     update_setting ota_updates_enabled "$OE" || SAVE_FAILED=1
+
+    LO=$(get_field lan_only)
+    [ -z "$LO" ] && LO=0
+    update_setting lan_only "$LO" || SAVE_FAILED=1
+    [ "$LO" = "1" ] && CE=0 && OE=0
 
     # Apply cloud and OTA hosts
     CLOUD_HOSTS="connect.prusa3d.com camera-signaling.prusa3d.com timezone.prusa3d.com prusa3d.pool.ntp.org"
@@ -785,6 +799,9 @@ HTMLEOF
 
     CAM_IP=$(ifconfig wlan0 2>/dev/null | grep 'inet addr' | sed 's/.*addr:\([^ ]*\).*/\1/')
 
+    IR_AUTO_CLASS="btn-outline" IR_DAY_CLASS="btn-outline" IR_NIGHT_CLASS="btn-outline"
+    case "$(get_setting ir_mode "1")" in 0) IR_DAY_CLASS="";; 2) IR_NIGHT_CLASS="";; *) IR_AUTO_CLASS="";; esac
+
     send_headers "200 OK" "text/html"
     html_header "capture" "Capture"
 
@@ -806,10 +823,21 @@ setInterval(function(){
 </div>
 
 <div class="card">
+<h2>Night Mode</h2>
+<form method="POST" action="/save/irmode" style="display:flex;gap:8px">
+<button type="submit" name="ir_mode" value="1" class="btn ${IR_AUTO_CLASS}">Auto</button>
+<button type="submit" name="ir_mode" value="0" class="btn ${IR_DAY_CLASS}">Day</button>
+<button type="submit" name="ir_mode" value="2" class="btn ${IR_NIGHT_CLASS}">Night</button>
+</form>
+<div style="margin-top:8px;font-size:.8em;color:#667">Applies after a restart. To switch without restarting, use the Prusa app or double-press the camera button.</div>
+</div>
+
+<div class="card">
 <h2>Snapshot</h2>
 <form method="POST" action="/save/snapshot" style="margin:0">
 <button type="submit" class="btn btn-outline">Take Snapshot</button>
 </form>
+<div style="margin-top:8px;font-size:.8em;color:#667">Fresh JPEG on request: <a href="/still.jpg" style="color:#fa6831">/still.jpg</a></div>
 <div style="margin-top:8px;font-size:.8em;color:#667">${SNAP_COUNT} snapshots saved | ${SD_FREE} free on SD card</div>
 </div>
 
@@ -975,6 +1003,60 @@ G11</pre>
 </details>
 HTMLEOF
     html_footer
+    ;;
+
+# ---- SAVE NIGHT MODE ----
+/save/irmode)
+    SAVE_FAILED=0
+    IR=$(get_field ir_mode)
+    case "$IR" in
+        0|1|2) update_setting ir_mode "$IR" || SAVE_FAILED=1 ;;
+        *) SAVE_FAILED=1 ;;
+    esac
+    sync
+    save_redirect "/capture"
+    ;;
+
+# ---- FRESH JPEG ON REQUEST ----
+/still.jpg)
+    LOCK=/tmp/buddy_snapshot.lock
+    IMG=/tmp/buddy_snapshot.jpg
+    SOURCE=cached
+    OUT=/tmp/buddy_still.$$.jpg
+    # During a print the capture channel belongs to the timelapse listener
+    case "$(grep '^state=' /tmp/print_timelapse_status 2>/dev/null | cut -d= -f2)" in
+        PRINTING|FINALIZING) ;;
+        *)
+            WAIT=0
+            while [ $WAIT -lt 8 ] && [ -x /tmp/snapshot_grabber ]; do
+                if mkdir "$LOCK" 2>/dev/null; then
+                    LD_LIBRARY_PATH=/tmp /tmp/snapshot_grabber "$OUT" >/dev/null 2>&1 &
+                    SG_PID=$!
+                    SG_WAIT=0
+                    while [ $SG_WAIT -lt 10 ] && kill -0 $SG_PID 2>/dev/null; do
+                        sleep 1
+                        SG_WAIT=$((SG_WAIT + 1))
+                    done
+                    kill -9 $SG_PID 2>/dev/null
+                    wait $SG_PID 2>/dev/null
+                    rmdir "$LOCK" 2>/dev/null
+                    [ -s "$OUT" ] && IMG=$OUT && SOURCE=fresh
+                    break
+                fi
+                sleep 1
+                WAIT=$((WAIT + 1))
+            done
+            ;;
+    esac
+    SIZE=$(wc -c < "$IMG" 2>/dev/null | tr -d ' ')
+    if [ "${SIZE:-0}" -gt 1000 ]; then
+        printf "HTTP/1.0 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: ${SIZE}\r\nX-Snapshot: ${SOURCE}\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
+        cat "$IMG"
+    else
+        send_headers "503 Service Unavailable" "text/plain"
+        echo "Snapshot not available"
+    fi
+    rm -f "$OUT"
     ;;
 
 # ---- SAVE SNAPSHOT ----
@@ -1201,16 +1283,16 @@ WPAEOF
         else
             # Keep existing password — only update SSID
             if [ -f "$WPA_CONF" ]; then
-                sed -i "s|ssid=.*|ssid=\"${W_SSID}\"|" "$WPA_CONF"
+                sed -i "s|^\([[:space:]]*\)ssid=.*|\1ssid=\"$(sed_escape "$W_SSID")\"|" "$WPA_CONF"
             fi
         fi
         # Also update xhr_config.ini so lp_app regenerates correct config on boot
         XHR=/userdata/xhr_config.ini
         if [ -f "$XHR" ]; then
-            sed -i "s|^ssid=.*|ssid=${W_SSID}|" "$XHR"
+            sed -i "s|^ssid=.*|ssid=$(sed_escape "$W_SSID")|" "$XHR"
             if [ -n "$W_PASS" ]; then
                 # Store password base64-encoded (same format lp_app expects)
-                ENC_PASS=$(echo -n "$W_PASS" | uuencode -m - | sed -n '2p')
+                ENC_PASS=$(b64 "$W_PASS")
                 sed -i "s|^pwd=.*|pwd=${ENC_PASS}|" "$XHR"
             fi
         fi
@@ -1230,8 +1312,9 @@ WPAEOF
 # ---- SECURITY PAGE ----
 /security)
     WEB_USER=$(html_escape "$(get_setting web_username '')")
-    TEL_ENABLED=$(get_setting telnet_enabled "1")
+    TEL_ENABLED=$(get_setting telnet_enabled "0")
     TEL_CHK="" ; [ "$TEL_ENABLED" = "1" ] && TEL_CHK="checked"
+    SSH_CHK="" ; [ "$(get_setting ssh_enabled "0")" = "1" ] && SSH_CHK="checked"
     HAS_AUTH="" ; [ -n "$WEB_USER" ] && HAS_AUTH="yes"
 
     send_headers "200 OK" "text/html"
@@ -1267,13 +1350,17 @@ HTMLEOF
 </div>
 
 <div class="card">
-<h2>Telnet Remote Access</h2>
+<h2>Remote Shell</h2>
 <form method="POST" action="/save/security">
+<div class="setting">
+<label>SSH Access<span class="hint">Key login only, port 22. Put your public key in ssh/authorized_keys on the SD card. Applies after restart</span></label>
+<label class="toggle"><input type="checkbox" name="ssh_enabled" value="1" ${SSH_CHK}><span class="sl"></span></label>
+</div>
 <div class="setting">
 <label>Telnet Access<span class="hint">Remote shell on port 23 (root access)</span></label>
 <label class="toggle"><input type="checkbox" name="telnet_enabled" value="1" ${TEL_CHK}><span class="sl"></span></label>
 </div>
-<button type="submit" class="btn btn-outline">Save Telnet Setting</button>
+<button type="submit" class="btn btn-outline">Save Shell Settings</button>
 </form>
 
 </div>
@@ -1301,6 +1388,9 @@ HTMLEOF
     TE=$(get_field telnet_enabled)
     [ -z "$TE" ] && TE=0
     update_setting telnet_enabled "$TE" || SAVE_FAILED=1
+    SSHE=$(get_field ssh_enabled)
+    [ -z "$SSHE" ] && SSHE=0
+    update_setting ssh_enabled "$SSHE" || SAVE_FAILED=1
     sync
     [ "$SAVE_FAILED" -eq 1 ] && web_log "ERROR: Failed to persist security settings to $SETTINGS"
     save_redirect "/security"
@@ -1453,8 +1543,11 @@ HTMLEOF
     REL=$(echo "$REQUEST_PATH" | sed 's|^/file/||')
     # Security: prevent path traversal
     REL=$(urldecode "$REL")
+    # Only media is downloadable: the card root holds WiFi and web passwords.
     case "$REL" in
-        *..*|/* ) send_headers "403 Forbidden" "text/plain"; echo "Forbidden"; exit 0 ;;
+        *..*) send_headers "403 Forbidden" "text/plain"; echo "Forbidden"; exit 0 ;;
+        snapshots/*|timelapse/*) ;;
+        *) send_headers "403 Forbidden" "text/plain"; echo "Forbidden"; exit 0 ;;
     esac
     FILE="$SD/$REL"
     if [ -f "$FILE" ]; then

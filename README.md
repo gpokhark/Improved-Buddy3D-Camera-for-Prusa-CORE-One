@@ -11,6 +11,10 @@ A set of SD card files that replace the cloud-dependent behavior of the **Prusa 
 - **Local web UI** -- configure camera settings, view live snapshots, manage media, all from your browser
 - **RTSP streaming** -- view the live feed in VLC, Home Assistant, or any RTSP client at `rtsp://<camera-ip>/live`
 - **Cloud blocking** -- optionally block all Prusa cloud endpoints so the camera operates fully offline
+- **LAN only mode** -- remove the camera's route to the internet altogether
+- **SSH** -- optional key-only remote shell
+- **Fresh JPEG on request** -- `http://<camera-ip>/still.jpg`
+- **Night mode buttons** -- Auto, Day or Night from the Capture page (applies after a restart)
 - **OTA firmware updates** -- independent toggle to allow or block Prusa firmware updates
 - **WiFi AP fallback** -- automatic access point if WiFi isn't configured, with a dedicated setup page
 - **Print timelapse** -- automatically capture snapshots during prints by listening for printer metrics over UDP
@@ -81,6 +85,14 @@ If the camera cannot connect to WiFi within 30 seconds of booting, it automatica
 | DHCP range | `192.168.4.100` - `192.168.4.200` |
 
 Connect to the `Buddy3D-XXXX` network from your phone or PC (although note that PC seems to be more reliable), then open `http://192.168.4.1/` to access the web UI and configure your WiFi credentials. Once saved, reboot the camera and it will connect to your network normally.
+
+## LAN Only, SSH and Stills
+
+**LAN only** (Settings page) blocks Prusa cloud and firmware updates and removes the default route about 30 seconds after WiFi connects, which leaves time for one clock sync. Set a local NTP server if your router offers one. The Prusa app will not work, and the camera is only reachable from its own subnet.
+
+**SSH** (Security page, off by default): put your public key in `ssh/authorized_keys` on the SD card, turn SSH on, restart, then `ssh root@<camera-ip>`. There is no password login. The host key is created on the card at first start.
+
+**Stills:** `/still.jpg` takes a new frame on each request and uses the web password if one is set. During a print it returns the latest cached frame so the timelapse keeps the camera. `/snapshot.jpg` is the cached preview and needs no password.
 
 ## Removing the SD Card
 
@@ -359,6 +371,22 @@ MSYS_NO_PATHCONV=1 docker run --rm \
 ```
 
 **Windows note:** Extracting the Luckfox toolchain on Windows breaks Linux symlinks. See the header of `src/build_snapshot_grabber.sh` for a one-time Docker fix command.
+
+### dropbearmulti (SSH server)
+
+Static Dropbear, built with Zig. Needs `git`, `make` and `python3`:
+
+```bash
+sh src/build_dropbear.sh
+```
+
+## Testing
+
+```bash
+sh tests/run.sh
+```
+
+Runs the web handler and print listener on your computer. It does not replace a test on the camera.
 
 ## How It Works (Technical)
 

@@ -24,6 +24,8 @@ log_err() {
     echo "${TIMESTAMP} [ERROR] $*" >> "$LOGFILE"
 }
 
+. $SD/lib.sh
+
 log "=========================================="
 log "Buddy3D boot script starting"
 log "=========================================="
@@ -41,9 +43,9 @@ get_setting() {
 apply_setting() {
     KEY="$1" ; VAL="$2"
     if grep -q "^${KEY}=" "$CONFIG"; then
-        sed -i "s|^${KEY}=.*|${KEY}=${VAL}|" "$CONFIG"
+        sed -i "s|^${KEY}=.*|${KEY}=$(sed_escape "$VAL")|" "$CONFIG"
     elif grep -q '^\[config\]' "$CONFIG"; then
-        sed -i "/^\[config\]/a ${KEY}=${VAL}" "$CONFIG"
+        sed -i "/^\[config\]/a ${KEY}=$(printf '%s' "$VAL" | sed 's/\\/\\\\/g')" "$CONFIG"
     fi
 }
 
@@ -88,6 +90,8 @@ volume=40
 ir_mode=1
 audio_announcements=1
 telnet_enabled=0
+ssh_enabled=0
+lan_only=0
 timelapse_enabled=0
 timelapse_interval=60
 ntp_server=pool.ntp.org
@@ -110,7 +114,7 @@ while IFS='=' read -r key val; do
         cloud_enabled) CLOUD_ENABLED="$val" ;;
         ota_updates_enabled) ;; # handled separately below
         timelapse_enabled|timelapse_interval) ;; # handled separately below
-        telnet_enabled|web_username|web_password) ;; # handled separately below
+        telnet_enabled|ssh_enabled|lan_only|web_username|web_password) ;; # handled separately below
         pt_*) ;; # print timelapse settings, handled by the binary
         ip_mode|static_ip|static_mask|static_gateway|static_dns) ;; # handled separately below
         ntp_server) ;; # handled separately below
@@ -144,8 +148,8 @@ network={
 WPAEOF
     # Also update xhr_config.ini so lp_app uses the right credentials
     if [ -f "$CONFIG" ]; then
-        sed -i "s|^ssid=.*|ssid=${WIFI_SSID}|" "$CONFIG"
-        ENC_PASS=$(echo -n "$WIFI_PASS" | uuencode -m - 2>/dev/null | sed -n '2p')
+        sed -i "s|^ssid=.*|ssid=$(sed_escape "$WIFI_SSID")|" "$CONFIG"
+        ENC_PASS=$(b64 "$WIFI_PASS")
         [ -n "$ENC_PASS" ] && sed -i "s|^pwd=.*|pwd=${ENC_PASS}|" "$CONFIG"
     fi
     # Restart wpa_supplicant with new config
@@ -162,8 +166,8 @@ fi
 PRUSA_TOKEN=$(get_setting prusa_token "")
 if [ -n "$PRUSA_TOKEN" ]; then
     log "Applying PrusaConnect token"
-    echo -n "$PRUSA_TOKEN" > /userdata/xhr_http_token.conf
-    sed -i "s|^token=.*|token=${PRUSA_TOKEN}|" "$CONFIG"
+    printf '%s' "$PRUSA_TOKEN" > /userdata/xhr_http_token.conf
+    sed -i "s|^token=.*|token=$(sed_escape "$PRUSA_TOKEN")|" "$CONFIG"
 fi
 
 # ============================================================
@@ -179,6 +183,12 @@ rm -f /userdata/core* 2>/dev/null
 CLOUD_HOSTS="connect.prusa3d.com camera-signaling.prusa3d.com timezone.prusa3d.com prusa3d.pool.ntp.org"
 OTA_HOST="connect-ota.prusa3d.com"
 OTA_ENABLED=$(get_setting ota_updates_enabled "1")
+LAN_ONLY=$(get_setting lan_only "0")
+if [ "$LAN_ONLY" = "1" ]; then
+    log "LAN only mode: cloud and firmware updates are blocked"
+    CLOUD_ENABLED=0
+    OTA_ENABLED=0
+fi
 mount -o remount,rw / 2>/dev/null
 if [ "$CLOUD_ENABLED" != "1" ]; then
     log "Cloud disabled — blocking Prusa endpoints in /etc/hosts"
@@ -265,12 +275,35 @@ esac
 # TELNET
 # ============================================================
 
-TEL=$(get_setting telnet_enabled "1")
+TEL=$(get_setting telnet_enabled "0")
 if [ "$TEL" = "1" ]; then
     (while true; do telnetd 2>/dev/null; sleep 10; done) &
     log "Telnet enabled (respawn loop started)"
 else
     log "Telnet disabled"
+fi
+
+# ============================================================
+# SSH (key login only)
+# ============================================================
+
+if [ "$(get_setting ssh_enabled "0")" = "1" ]; then
+    if [ ! -s "$SD/ssh/authorized_keys" ]; then
+        log_err "SSH enabled but $SD/ssh/authorized_keys is missing or empty"
+    else
+        cp $SD/bin/dropbearmulti /tmp/dropbearmulti && chmod +x /tmp/dropbearmulti
+        # Dropbear needs a root-owned home; the card cannot provide one
+        mount | grep -q ' /root ' || mount -t tmpfs -o mode=700,size=1m tmpfs /root
+        mkdir -p /root/.ssh && chmod 700 /root/.ssh
+        tr -d '\r' < "$SD/ssh/authorized_keys" > /root/.ssh/authorized_keys
+        chmod 600 /root/.ssh/authorized_keys
+        # The host key lives on the card so the fingerprint survives reboots
+        [ -s "$SD/ssh/host_ed25519_key" ] || /tmp/dropbearmulti dropbearkey -t ed25519 -f "$SD/ssh/host_ed25519_key" >/dev/null 2>&1
+        cp "$SD/ssh/host_ed25519_key" /tmp/ssh_host_key && chmod 600 /tmp/ssh_host_key
+        # -s: no password logins. Log to RAM, not the card.
+        supervise "$LOGFILE" /tmp/dropbearmulti dropbear -F -E -s -r /tmp/ssh_host_key -p 22 2>/tmp/dropbear.log
+        log "SSH server started on port 22"
+    fi
 fi
 
 # ============================================================
@@ -311,8 +344,8 @@ if [ "$PT_ENABLED" = "1" ]; then
     if [ -f "$SD/bin/print_timelapse" ]; then
         cp "$SD/bin/print_timelapse" /tmp/print_timelapse
         chmod +x /tmp/print_timelapse
-        /tmp/print_timelapse &
-        log "Print timelapse listener started (PID $!)"
+        supervise "$LOGFILE" /tmp/print_timelapse
+        log "Print timelapse listener started (restarts if it crashes)"
     else
         log_err "Print timelapse enabled but binary not found at $SD/bin/print_timelapse"
     fi
@@ -437,7 +470,7 @@ if [ "$IP_MODE" = "static" ]; then
             echo "$(date '+%Y-%m-%d %H:%M:%S') [boot] Applying static IP: ${S_IP}/${S_MASK} gw=${S_GW} dns=${S_DNS}" >> "$LOGFILE"
             killall udhcpc 2>/dev/null
             ifconfig wlan0 "$S_IP" netmask "$S_MASK" 2>/dev/null
-            [ -n "$S_GW" ] && route add default gw "$S_GW" 2>/dev/null
+            [ -n "$S_GW" ] && [ "$LAN_ONLY" != "1" ] && route add default gw "$S_GW" 2>/dev/null
             [ -n "$S_DNS" ] && echo "nameserver $S_DNS" > /etc/resolv.conf 2>/dev/null
             echo "$(date '+%Y-%m-%d %H:%M:%S') [boot] Static IP applied" >> "$LOGFILE"
         else
@@ -532,6 +565,23 @@ APEOF
     # Stay alive — web server is already running, just wait here
     # When the user configures WiFi and reboots, lp_app will start normally
     while true; do sleep 3600; done
+fi
+
+# ============================================================
+# LAN ONLY (remove the default route so nothing leaves the network)
+# ============================================================
+
+if [ "$LAN_ONLY" = "1" ]; then
+    (
+        # Leave time for the first clock sync
+        sleep 30
+        echo "$(date '+%Y-%m-%d %H:%M:%S') [boot] LAN only: removing default route" >> "$LOGFILE"
+        while true; do
+            while route del default 2>/dev/null; do :; done
+            route -A inet6 del default 2>/dev/null
+            sleep 5
+        done
+    ) &
 fi
 
 # ============================================================
