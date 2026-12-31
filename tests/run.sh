@@ -32,6 +32,14 @@ SUPERVISE_DELAY=0 supervise "$T/sv.log" sh "$T/flaky.sh" "$T/count"
 wait
 check "supervise restarts until a clean exit" test "$(cat "$T/count")" = 3
 
+# ------------------------------------------------------------- night mode ---
+SETTINGS=$T/nm.ini
+for pair in ':auto' 'ir_mode=1:auto' 'ir_mode=0:day' 'ir_mode=2:night' 'night_mode=day:day'; do
+    echo "${pair%:*}" > "$SETTINGS"
+    check "night mode from '${pair%:*}'" test "$(night_mode_setting)" = "${pair#*:}"
+done
+check "firmware codes" test "$(night_mode_code day)$(night_mode_code night)$(night_mode_code auto)" = 123
+
 # ------------------------------------------------------------ web handler ---
 SD=$T/sd; TMP=$T/tmp
 mkdir -p "$SD/snapshots" "$SD/timelapse/s1" "$SD/logs" "$TMP"
@@ -55,8 +63,12 @@ for u in buddy_settings.ini %62uddy_settings.ini snapshots/%2e%2e/buddy_settings
     get "/file/$u"; check "download refused: $u" status 403
 done
 
-post /save/irmode ir_mode=2;   check "night mode saved" has "$SD/buddy_settings.ini" '^ir_mode=2$'
-post /save/irmode ir_mode=9;   check "bad night mode rejected" lacks "$SD/buddy_settings.ini" '^ir_mode=9$'
+printf '#!/bin/sh\necho "$1" >> "%s/switched"\n' "$T" > "$TMP/night_mode"; chmod +x "$TMP/night_mode"
+post /save/irmode night_mode=night
+check "night mode saved" has "$SD/buddy_settings.ini" '^night_mode=night$'
+check "night mode switched live" has "$T/switched" '^night$'
+check "live switch needs no restart" test ! -e "$TMP/buddy_settings_changed"
+post /save/irmode night_mode=bogus; check "bad night mode rejected" lacks "$SD/buddy_settings.ini" 'bogus'
 post /save/security 'ssh_enabled=1'; check "ssh toggle saved" has "$SD/buddy_settings.ini" '^ssh_enabled=1$'
 post /save/settings 'lan_only=1&cloud_enabled=1&ota_updates_enabled=1'
 check "lan only saved" has "$SD/buddy_settings.ini" '^lan_only=1$'

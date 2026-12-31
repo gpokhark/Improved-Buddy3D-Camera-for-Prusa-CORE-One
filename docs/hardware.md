@@ -51,6 +51,20 @@ Read over SSH on 2026-12-31 with this overlay installed.
 - `MemTotal` is 34328 kB. 24576 kB of it is reserved as contiguous memory (CMA), mostly in use while video runs.
 - BusyBox has no `rmdir`, `mkswap` or `losetup`.
 
+## Camera app serial commands
+
+The stock `lp_app` reads AT commands from `/dev/ttyS4`, which is the serial port seen over USB. `AT+CLAC` is its command to list them.
+
+| Command | Effect | Tested |
+|---|---|---|
+| `AT+IR=1` / `2` / `3` | Auto / day / night, immediately | Yes, firmware 3.1.7 |
+
+The program also contains `AT+VERSION?`, `AT+RTSP=`, `AT+WEBRTC=`, `AT+TOKEN=`, `AT+WIFISSID=`, `AT+WIFIPWD=`, `AT+WIFICONNECT`, `AT+PHOTOINT=`, `AT+TAKEPHOTO`, `AT+STATUS`, `AT+REBOOT` and `AT+UPGRADE` (not tested). Anyone with access to the USB port can send them, so it gives control of the camera without a password.
+
+`ir_mode` in `/userdata/xhr_config.ini` uses 1 for day, 2 for night and 3 for auto. The app reads the button from `/dev/input/event0`: a click starts QR scanning, a double click changes night mode, and a 10 second press is a factory reset.
+
+The overlay switches modes by putting `AT+IR` into the input queue of `/dev/ttyS4` (`TIOCSTI`), see `src/night_mode.c`.
+
 ## Load
 
 One-minute samples on 2026-12-31, nobody viewing.

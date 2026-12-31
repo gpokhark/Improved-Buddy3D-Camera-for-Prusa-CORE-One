@@ -135,6 +135,20 @@ update_setting() {
     return 0
 }
 
+# set_night_mode auto|day|night: save it and switch the running camera
+set_night_mode() {
+    _had_banner=""
+    [ -f /tmp/buddy_settings_changed ] && _had_banner=1
+    update_setting night_mode "$1" || return 1
+    if [ -x "$NIGHT_HELPER" ] && "$NIGHT_HELPER" "$1"; then
+        # Already applied, so this change needs no restart
+        [ -n "$_had_banner" ] || rm -f /tmp/buddy_settings_changed
+        web_log "Night mode switched to $1"
+    else
+        web_log "Night mode saved as $1; restart to apply"
+    fi
+}
+
 save_redirect() {
     BASE="$1"
     if [ "${SAVE_FAILED:-0}" -eq 0 ]; then
@@ -556,7 +570,7 @@ HTMLEOF
 # ---- SETTINGS PAGE ----
 /settings)
     CAMERA_NAME=$(html_escape "$(get_setting camera_name 'Buddy3D Camera')")
-    IR_MODE=$(get_setting ir_mode "1")
+    NIGHT_MODE=$(night_mode_current)
     RTSP_MODE=$(get_setting rtsp_server_mode "2")
     VIDEO_QUALITY=$(get_setting video_quality "6")
     VOLUME=$(get_setting volume "40")
@@ -566,7 +580,7 @@ HTMLEOF
     CLOUD_ENABLED=$(get_setting cloud_enabled "0")
 
     IR_AUTO="" IR_DAY="" IR_NIGHT=""
-    case "$IR_MODE" in 0) IR_DAY="selected";; 1) IR_AUTO="selected";; 2) IR_NIGHT="selected";; *) IR_AUTO="selected";; esac
+    case "$NIGHT_MODE" in day) IR_DAY="selected";; night) IR_NIGHT="selected";; *) IR_AUTO="selected";; esac
 
     RTSP_CHK="" ; [ "$RTSP_MODE" = "2" ] && RTSP_CHK="checked"
     CLOUD_CHK="" ; [ "$CLOUD_ENABLED" = "1" ] && CLOUD_CHK="checked"
@@ -624,10 +638,10 @@ application_exit.wav</code>
 <h2>Video</h2>
 <div class="setting">
 <label>IR / Night Mode</label>
-<select name="ir_mode">
-<option value="1" ${IR_AUTO}>Auto</option>
-<option value="0" ${IR_DAY}>Day (off)</option>
-<option value="2" ${IR_NIGHT}>Night (on)</option>
+<select name="night_mode">
+<option value="auto" ${IR_AUTO}>Auto</option>
+<option value="day" ${IR_DAY}>Day (off)</option>
+<option value="night" ${IR_NIGHT}>Night (on)</option>
 </select>
 </div>
 <div class="setting">
@@ -685,7 +699,17 @@ HTMLEOF
     SAVE_FAILED=0
     CN=$(urldecode "$(get_field camera_name)")
     update_setting camera_name "$CN" || SAVE_FAILED=1
-    update_setting ir_mode "$(get_field ir_mode)" || SAVE_FAILED=1
+    NM=$(get_field night_mode)
+    case "$NM" in
+        auto|day|night)
+            # Only switch when the choice differs from what is running
+            if [ "$NM" = "$(night_mode_current)" ]; then
+                update_setting night_mode "$NM" || SAVE_FAILED=1
+            else
+                set_night_mode "$NM" || SAVE_FAILED=1
+            fi
+            ;;
+    esac
     update_setting video_quality "$(get_field video_quality)" || SAVE_FAILED=1
     update_setting volume "$(get_field volume)" || SAVE_FAILED=1
     update_setting snapshot_upload_interval "$(get_field snapshot_upload_interval)" || SAVE_FAILED=1
@@ -800,7 +824,7 @@ HTMLEOF
     CAM_IP=$(ifconfig wlan0 2>/dev/null | grep 'inet addr' | sed 's/.*addr:\([^ ]*\).*/\1/')
 
     IR_AUTO_CLASS="btn-outline" IR_DAY_CLASS="btn-outline" IR_NIGHT_CLASS="btn-outline"
-    case "$(get_setting ir_mode "1")" in 0) IR_DAY_CLASS="";; 2) IR_NIGHT_CLASS="";; *) IR_AUTO_CLASS="";; esac
+    case "$(night_mode_current)" in day) IR_DAY_CLASS="";; night) IR_NIGHT_CLASS="";; *) IR_AUTO_CLASS="";; esac
 
     send_headers "200 OK" "text/html"
     html_header "capture" "Capture"
@@ -825,11 +849,11 @@ setInterval(function(){
 <div class="card">
 <h2>Night Mode</h2>
 <form method="POST" action="/save/irmode" style="display:flex;gap:8px">
-<button type="submit" name="ir_mode" value="1" class="btn ${IR_AUTO_CLASS}">Auto</button>
-<button type="submit" name="ir_mode" value="0" class="btn ${IR_DAY_CLASS}">Day</button>
-<button type="submit" name="ir_mode" value="2" class="btn ${IR_NIGHT_CLASS}">Night</button>
+<button type="submit" name="night_mode" value="auto" class="btn ${IR_AUTO_CLASS}">Auto</button>
+<button type="submit" name="night_mode" value="day" class="btn ${IR_DAY_CLASS}">Day</button>
+<button type="submit" name="night_mode" value="night" class="btn ${IR_NIGHT_CLASS}">Night</button>
 </form>
-<div style="margin-top:8px;font-size:.8em;color:#667">Applies after a restart. To switch without restarting, use the Prusa app or double-press the camera button.</div>
+<div style="margin-top:8px;font-size:.8em;color:#667">Switches immediately and is kept after a restart.</div>
 </div>
 
 <div class="card">
@@ -1008,9 +1032,9 @@ HTMLEOF
 # ---- SAVE NIGHT MODE ----
 /save/irmode)
     SAVE_FAILED=0
-    IR=$(get_field ir_mode)
-    case "$IR" in
-        0|1|2) update_setting ir_mode "$IR" || SAVE_FAILED=1 ;;
+    NM=$(get_field night_mode)
+    case "$NM" in
+        auto|day|night) set_night_mode "$NM" || SAVE_FAILED=1 ;;
         *) SAVE_FAILED=1 ;;
     esac
     sync

@@ -79,3 +79,34 @@ refresh_snapshot() {
     print_busy && return 1
     grab_snapshot "$SNAP_IMG" "${2:-0}"
 }
+
+# ----------------------------------------------------------- night mode ---
+# The overlay stores night_mode=auto|day|night. Firmware 3.1.7 numbers ir_mode
+# 1 (day), 2 (night), 3 (auto) in xhr_config.ini.
+NIGHT_HELPER=/tmp/night_mode
+
+# The saved choice. Older settings files used ir_mode with 0 day, 1 auto, 2 night.
+night_mode_setting() {
+    _nm=$(grep '^night_mode=' "$SETTINGS" 2>/dev/null | tail -1 | cut -d= -f2 | tr -d '\r')
+    if [ -z "$_nm" ]; then
+        case "$(grep '^ir_mode=' "$SETTINGS" 2>/dev/null | tail -1 | cut -d= -f2 | tr -d '\r')" in
+            0) _nm=day ;;
+            2) _nm=night ;;
+        esac
+    fi
+    case "$_nm" in day|night) echo "$_nm" ;; *) echo auto ;; esac
+}
+
+night_mode_code() {
+    case "$1" in day) echo 1 ;; night) echo 2 ;; *) echo 3 ;; esac
+}
+
+# The mode in use now, which the Prusa app or camera button may have changed.
+night_mode_current() {
+    case "$(grep '^ir_mode=' "$CONFIG" 2>/dev/null | cut -d= -f2 | tr -d '\r')" in
+        1) echo day ;;
+        2) echo night ;;
+        3) echo auto ;;
+        *) night_mode_setting ;;
+    esac
+}

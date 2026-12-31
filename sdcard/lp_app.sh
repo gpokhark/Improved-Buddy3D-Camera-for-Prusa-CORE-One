@@ -87,7 +87,7 @@ rtsp_server_mode=2
 cloud_enabled=1
 video_quality=6
 volume=40
-ir_mode=1
+night_mode=auto
 audio_announcements=1
 telnet_enabled=0
 ssh_enabled=0
@@ -115,6 +115,7 @@ while IFS='=' read -r key val; do
         ota_updates_enabled) ;; # handled separately below
         timelapse_enabled|timelapse_interval) ;; # handled separately below
         telnet_enabled|ssh_enabled|lan_only|web_username|web_password) ;; # handled separately below
+        night_mode|ir_mode) ;; # handled separately below
         pt_*) ;; # print timelapse settings, handled by the binary
         ip_mode|static_ip|static_mask|static_gateway|static_dns) ;; # handled separately below
         ntp_server) ;; # handled separately below
@@ -124,6 +125,7 @@ while IFS='=' read -r key val; do
         *) apply_setting "$key" "$val" ;;
     esac
 done < "$SETTINGS"
+apply_setting ir_mode "$(night_mode_code "$(night_mode_setting)")"
 
 # ============================================================
 # WIFI CREDENTIALS (apply saved SSID/password to wpa_supplicant)
@@ -345,6 +347,10 @@ fi
 if [ -f "$SD/bin/libjpeg.so.8" ]; then
     cp "$SD/bin/libjpeg.so.8" /tmp/libjpeg.so.8 2>/dev/null
     log "libjpeg.so.8 copied to /tmp ($(wc -c < /tmp/libjpeg.so.8) bytes)"
+fi
+
+if [ -f "$SD/bin/night_mode" ]; then
+    cp "$SD/bin/night_mode" /tmp/night_mode && chmod +x /tmp/night_mode
 fi
 
 # ============================================================

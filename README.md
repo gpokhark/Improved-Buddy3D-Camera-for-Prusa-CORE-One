@@ -14,7 +14,7 @@ A set of SD card files that replace the cloud-dependent behavior of the **Prusa 
 - **LAN only mode** -- remove the camera's route to the internet altogether
 - **SSH** -- optional key-only remote shell
 - **Fresh JPEG on request** -- `http://<camera-ip>/still.jpg`
-- **Night mode buttons** -- Auto, Day or Night from the Capture page (applies after a restart)
+- **Night mode buttons** -- switch Auto, Day or Night instantly from the Capture page
 - **OTA firmware updates** -- independent toggle to allow or block Prusa firmware updates
 - **WiFi AP fallback** -- automatic access point if WiFi isn't configured, with a dedicated setup page
 - **Print timelapse** -- automatically capture snapshots during prints by listening for printer metrics over UDP
@@ -64,6 +64,7 @@ SD card root (e.g., D:\)
 |   +-- snapshot_grabber
 |   +-- libjpeg.so.8
 |   +-- dropbearmulti
+|   +-- night_mode
 +-- tools/
 |   +-- compile_timelapse.sh
 +-- docs/
@@ -358,6 +359,7 @@ SD card root
 +-- bin/
 |   +-- print_timelapse            # UDP listener for printer metrics
 |   +-- dropbearmulti              # SSH server
+|   +-- night_mode                 # Switches night mode without a restart
 |   +-- libjpeg.so.8               # JPEG library for snapshot_grabber
 |   +-- snapshot_grabber           # JPEG capture from video pipeline
 +-- tools/
@@ -414,6 +416,14 @@ Static Dropbear, built with Zig. Needs `git`, `make` and `python3`:
 sh src/build_dropbear.sh
 ```
 
+### night_mode
+
+Small static helper that passes `AT+IR` to the stock camera app. Built with Zig:
+
+```bash
+sh src/build_night_mode.sh
+```
+
 ## Testing
 
 ```bash
@@ -449,7 +459,7 @@ The web UI is a shell-script HTTP server -- `server.sh` configures BusyBox `inet
 - **Single-threaded web server** -- inetd spawns one handler per connection, sequentially
 - **No HTTPS** -- all traffic is plaintext (local network only)
 - **No NTFS** -- use FAT32 or exFAT SD cards
-- **Night mode buttons need a restart** -- switch instantly from the Prusa app or the camera button
+- **Night mode after restart** -- the choice saved on the web page wins over changes made in the Prusa app or with the camera button
 - **No execute bit on FAT32/exFAT** -- all scripts are invoked via `sh /path/to/script.sh`; binaries are copied to `/tmp` and `chmod +x`'d at runtime
 
 ## License
