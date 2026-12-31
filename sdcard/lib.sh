@@ -28,3 +28,54 @@ supervise() {
         done
     ) &
 }
+
+# ------------------------------------------------------------- snapshots ---
+# Pictures are taken only when something asks for one.
+SNAP_IMG=/tmp/buddy_snapshot.jpg
+SNAP_LOCK=/tmp/buddy_snapshot.lock
+SNAP_GRABBER=/tmp/snapshot_grabber
+PRINT_STATUS=/tmp/print_timelapse_status
+
+# Seconds since a file changed; very large if it does not exist.
+file_age() { echo $(($(date +%s) - $(date -r "$1" +%s 2>/dev/null || echo 0))); }
+
+# During a print the capture channel belongs to the timelapse listener, which
+# also keeps SNAP_IMG up to date.
+print_busy() {
+    case "$(grep '^state=' "$PRINT_STATUS" 2>/dev/null | cut -d= -f2)" in
+        PRINTING|FINALIZING) ps 2>/dev/null | grep '/tmp/print_timelapse' | grep -qv grep ;;
+        *) return 1 ;;
+    esac
+}
+
+# grab_snapshot <output file> [seconds to wait for the lock]
+grab_snapshot() {
+    [ -x "$SNAP_GRABBER" ] || return 1
+    _gs_wait=${2:-0}
+    # A capture takes seconds, so an old lock was left by a killed process
+    [ -d "$SNAP_LOCK" ] && [ "$(file_age "$SNAP_LOCK")" -gt 20 ] && rm -rf "$SNAP_LOCK"
+    while ! mkdir "$SNAP_LOCK" 2>/dev/null; do
+        [ "$_gs_wait" -gt 0 ] || return 1
+        sleep 1
+        _gs_wait=$((_gs_wait - 1))
+    done
+    LD_LIBRARY_PATH=/tmp "$SNAP_GRABBER" "$1" >/dev/null 2>&1 &
+    _gs_pid=$!
+    _gs_run=0
+    while [ $_gs_run -lt 10 ] && kill -0 $_gs_pid 2>/dev/null; do
+        sleep 1
+        _gs_run=$((_gs_run + 1))
+    done
+    kill -9 $_gs_pid 2>/dev/null
+    wait $_gs_pid 2>/dev/null
+    rm -rf "$SNAP_LOCK"
+    [ -s "$1" ]
+}
+
+# refresh_snapshot <max age in seconds> [seconds to wait for the lock]
+# Update SNAP_IMG if it is older than that. Failure leaves the old picture.
+refresh_snapshot() {
+    [ -s "$SNAP_IMG" ] && [ "$(file_age "$SNAP_IMG")" -le "$1" ] && return 0
+    print_busy && return 1
+    grab_snapshot "$SNAP_IMG" "${2:-0}"
+}

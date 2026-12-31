@@ -330,14 +330,13 @@ sh $SD/web/server.sh &
 log "Web server started (PID $!)"
 
 # ============================================================
-# SNAPSHOT CAPTURE (background loop for live preview)
+# SNAPSHOT CAPTURE (on demand, see lib.sh)
 # ============================================================
 
 mkdir -p $SD/snapshots $SD/timelapse
-SNAPSHOT_LOCK=/tmp/buddy_snapshot.lock
-rm -rf "$SNAPSHOT_LOCK"
+rm -rf "$SNAP_LOCK"
 
-log "Starting snapshot capture"
+log "Preparing snapshot capture"
 # Copy snapshot_grabber and libjpeg to /tmp (FAT32 has no execute permissions)
 if [ -f "$SD/bin/snapshot_grabber" ]; then
     cp "$SD/bin/snapshot_grabber" /tmp/snapshot_grabber 2>/dev/null && chmod +x /tmp/snapshot_grabber
@@ -369,34 +368,6 @@ else
     log "Print timelapse disabled"
 fi
 
-(
-    sleep 20
-    while true; do
-        PT_CAPTURE_STATE=$(grep '^state=' /tmp/print_timelapse_status 2>/dev/null | cut -d= -f2)
-        PT_LISTENER_RUNNING=$(ps 2>/dev/null | grep '/tmp/print_timelapse' | grep -v grep | wc -l)
-        PT_CAPTURE_ACTIVE=0
-        case "$PT_CAPTURE_STATE" in
-            PRINTING|FINALIZING) PT_CAPTURE_ACTIVE=1 ;;
-        esac
-        # Print captures get exclusive access to the VI channel. Besides
-        # avoiding contention, this keeps their bounded parking window useful.
-        if { [ "$PT_CAPTURE_ACTIVE" -eq 0 ] || [ "$PT_LISTENER_RUNNING" -eq 0 ]; } && [ -x /tmp/snapshot_grabber ] && mkdir "$SNAPSHOT_LOCK" 2>/dev/null; then
-            # Kill after 10s to prevent hung process from blocking the loop
-            LD_LIBRARY_PATH=/tmp /tmp/snapshot_grabber /tmp/buddy_snapshot.jpg 2>/dev/null &
-            SG_PID=$!
-            SG_WAIT=0
-            while [ $SG_WAIT -lt 10 ] && kill -0 $SG_PID 2>/dev/null; do
-                sleep 1
-                SG_WAIT=$((SG_WAIT + 1))
-            done
-            kill -0 $SG_PID 2>/dev/null && kill -9 $SG_PID 2>/dev/null
-            wait $SG_PID 2>/dev/null
-            rm -rf "$SNAPSHOT_LOCK"
-        fi
-        sleep 5
-    done
-) &
-
 # ============================================================
 # TIMELAPSE (background process)
 # ============================================================
@@ -408,6 +379,7 @@ log "Starting timelapse background process"
         TL_ON=$(grep "^timelapse_enabled=" "$SETTINGS" 2>/dev/null | tail -1 | cut -d= -f2 | tr -d '\r')
         TL_INT=$(grep "^timelapse_interval=" "$SETTINGS" 2>/dev/null | tail -1 | cut -d= -f2 | tr -d '\r')
         [ -z "$TL_INT" ] && TL_INT=60
+        [ "$TL_ON" = "1" ] && refresh_snapshot 4 15
         if [ "$TL_ON" = "1" ] && [ -f /tmp/buddy_snapshot.jpg ] && [ "$(wc -c < /tmp/buddy_snapshot.jpg 2>/dev/null)" -gt 1000 ]; then
             DIR="$SD/timelapse/$(date +%Y-%m-%d)"
             mkdir -p "$DIR"

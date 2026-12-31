@@ -1019,35 +1019,13 @@ HTMLEOF
 
 # ---- FRESH JPEG ON REQUEST ----
 /still.jpg)
-    LOCK=/tmp/buddy_snapshot.lock
-    IMG=/tmp/buddy_snapshot.jpg
+    IMG=$SNAP_IMG
     SOURCE=cached
     OUT=/tmp/buddy_still.$$.jpg
-    # During a print the capture channel belongs to the timelapse listener
-    case "$(grep '^state=' /tmp/print_timelapse_status 2>/dev/null | cut -d= -f2)" in
-        PRINTING|FINALIZING) ;;
-        *)
-            WAIT=0
-            while [ $WAIT -lt 8 ] && [ -x /tmp/snapshot_grabber ]; do
-                if mkdir "$LOCK" 2>/dev/null; then
-                    LD_LIBRARY_PATH=/tmp /tmp/snapshot_grabber "$OUT" >/dev/null 2>&1 &
-                    SG_PID=$!
-                    SG_WAIT=0
-                    while [ $SG_WAIT -lt 10 ] && kill -0 $SG_PID 2>/dev/null; do
-                        sleep 1
-                        SG_WAIT=$((SG_WAIT + 1))
-                    done
-                    kill -9 $SG_PID 2>/dev/null
-                    wait $SG_PID 2>/dev/null
-                    rm -rf "$LOCK"
-                    [ -s "$OUT" ] && IMG=$OUT && SOURCE=fresh
-                    break
-                fi
-                sleep 1
-                WAIT=$((WAIT + 1))
-            done
-            ;;
-    esac
+    if ! print_busy && grab_snapshot "$OUT" 8; then
+        IMG=$OUT
+        SOURCE=fresh
+    fi
     SIZE=$(wc -c < "$IMG" 2>/dev/null | tr -d ' ')
     if [ "${SIZE:-0}" -gt 1000 ]; then
         printf "HTTP/1.0 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: ${SIZE}\r\nX-Snapshot: ${SOURCE}\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
@@ -1062,6 +1040,7 @@ HTMLEOF
 # ---- SAVE SNAPSHOT ----
 /save/snapshot)
     mkdir -p "$SD/snapshots"
+    refresh_snapshot 4 8
     FNAME="$SD/snapshots/$(date +%Y-%m-%d_%H-%M-%S).jpg"
     if cp /tmp/buddy_snapshot.jpg "$FNAME" 2>/dev/null; then
         web_log "Snapshot saved: $FNAME"
@@ -1089,6 +1068,7 @@ HTMLEOF
 
 # ---- SNAPSHOT IMAGE ----
 /snapshot.jpg)
+    refresh_snapshot 4
     if [ -f /tmp/buddy_snapshot.jpg ] && [ "$(wc -c < /tmp/buddy_snapshot.jpg 2>/dev/null)" -gt 1000 ]; then
         SIZE=$(wc -c < /tmp/buddy_snapshot.jpg)
         printf "HTTP/1.0 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: ${SIZE}\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"

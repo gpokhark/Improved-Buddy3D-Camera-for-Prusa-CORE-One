@@ -118,6 +118,8 @@ Connect to the `Buddy3D-XXXX` network from your phone or PC (although note that 
 
 The host key is created on the card at first start. Memory is tight (about 4.5 MB was available shortly after boot with sessions open), so close sessions when done and leave SSH off if you do not need it. If it will not start, the Boot log shows the server's error.
 
+Pictures are taken only when requested, so the camera does no capture work while nobody is viewing. The preview reuses a frame up to 4 seconds old.
+
 **Stills:** `/still.jpg` takes a new frame on each request and uses the web password if one is set. During a print it returns the latest cached frame so the timelapse keeps the camera. `/snapshot.jpg` is the cached preview and needs no password.
 
 ## Removing the SD Card

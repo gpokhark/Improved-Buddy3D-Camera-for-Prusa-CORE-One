@@ -35,7 +35,7 @@ check "supervise restarts until a clean exit" test "$(cat "$T/count")" = 3
 # ------------------------------------------------------------ web handler ---
 SD=$T/sd; TMP=$T/tmp
 mkdir -p "$SD/snapshots" "$SD/timelapse/s1" "$SD/logs" "$TMP"
-cp sdcard/lib.sh "$SD/"
+sed "s|/tmp/|$TMP/|g" sdcard/lib.sh > "$SD/lib.sh"
 : > "$T/hosts"; : > "$T/xhr.ini"
 sed -e "s|^SD=/mnt/sdcard|SD=$SD|" -e "s|^HOSTS=/etc/hosts|HOSTS=$T/hosts|" \
     -e "s|^CONFIG=.*|CONFIG=$T/xhr.ini|" -e "s|/tmp/|$TMP/|g" \
@@ -69,6 +69,19 @@ check "newline cannot inject a setting" lacks "$SD/buddy_settings.ini" '^telnet_
 printf '#!/bin/sh\nhead -c 2000 /dev/zero > "$1"\n' > "$TMP/snapshot_grabber"; chmod +x "$TMP/snapshot_grabber"
 get /still.jpg; check "still is fresh" has "$T/out" 'X-Snapshot: fresh'
 check "still releases the lock" test ! -d "$TMP/buddy_snapshot.lock"
+# preview: captured only when requested
+rm -f "$TMP/buddy_snapshot.jpg"
+get /snapshot.jpg; check "preview captured on request" status 200
+printf '#!/bin/sh\necho x >> "%s/grabs"; head -c 2000 /dev/zero > "$1"\n' "$T" > "$TMP/snapshot_grabber"
+get /snapshot.jpg; check "recent preview is reused" test ! -e "$T/grabs"
+touch -t 202001010000 "$TMP/buddy_snapshot.jpg"
+get /snapshot.jpg; check "old preview is retaken" test -s "$T/grabs"
+mkdir "$TMP/buddy_snapshot.lock"; touch -t 202001010000 "$TMP/buddy_snapshot.lock"
+get /still.jpg; check "stale lock is recovered" has "$T/out" 'X-Snapshot: fresh'
+printf '#!/bin/sh\nhead -c 2000 /dev/zero > "$1"\n' > "$TMP/snapshot_grabber"
+
+# a fake ps so the print listener looks alive (paths are rewritten as in lib.sh)
+printf '#!/bin/sh\necho " 1 root %s/print_timelapse"\n' "$TMP" > "$T/bin/ps"; chmod +x "$T/bin/ps"
 head -c 1500 /dev/zero > "$TMP/buddy_snapshot.jpg"
 echo state=PRINTING > "$TMP/print_timelapse_status"
 get /still.jpg; check "still is cached during a print" has "$T/out" 'X-Snapshot: cached'
