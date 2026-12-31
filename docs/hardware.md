@@ -51,6 +51,17 @@ Read over SSH on 2026-12-31 with this overlay installed.
 - `MemTotal` is 34328 kB. 24576 kB of it is reserved as contiguous memory (CMA), mostly in use while video runs.
 - BusyBox has no `rmdir`, `mkswap` or `losetup`.
 
+## Load
+
+One-minute samples on 2026-12-31, nobody viewing.
+
+| State | Processor busy | Available memory |
+|---|---|---|
+| Preview captured every few seconds (old loop) | 35% | about 4.1 MB |
+| Capture only on request | 22% | about 4.6 MB |
+
+A preview request took 1.3 to 1.5 seconds.
+
 ## Swap: not possible
 
 Checked on 2026-12-31 (kernel 5.10.110, firmware 3.1.7). The SD card cannot be used as extra RAM.
@@ -73,7 +84,7 @@ To recheck after a firmware update: `cat /proc/swaps`.
 | WiFi | Realtek RTL8188FU (USB), 2.4 GHz | README, buddy3d-local |
 | Audio | Speaker, no microphone fitted | buddy3d-local |
 | Night vision | IR LEDs and switchable IR-cut filter | buddy3d-local, Prusa help page |
-| SD card | microSD up to 64 GB, FAT32 or exFAT (this repo's README says FAT32 only) | Prusa help page |
+| SD card | microSD up to 64 GB, FAT32 or exFAT | Prusa help page |
 | Power | USB-C, 5 V 1 A. Prusa documents no data use | Prusa help page |
 
 ## Sources

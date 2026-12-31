@@ -19,7 +19,7 @@ A set of SD card files that replace the cloud-dependent behavior of the **Prusa 
 - **WiFi AP fallback** -- automatic access point if WiFi isn't configured, with a dedicated setup page
 - **Print timelapse** -- automatically capture snapshots during prints by listening for printer metrics over UDP
 - **Regular timelapse** -- scheduled interval captures independent of printing
-- **Snapshot capture** -- on-demand JPEG snapshots via the web UI
+- **Snapshot capture** -- JPEGs are taken only when requested, via the web UI or `/still.jpg`
 - **Custom sounds** -- replace the stock voice announcements with your own audio files
 - **NTP time sync** -- accurate timestamps for logs and file naming
 - **Web UI password** -- optional HTTP Basic Auth to protect settings
@@ -36,7 +36,7 @@ A CORE One Buddy3D camera (hardware `NB.1.1.0`) with Prusa firmware `3.1.7` and 
 | Camera | Prusa Buddy3D for Core One (OEM: Niceboy Guardian PR1) |
 | SoC | Rockchip RV1103 (ARM Cortex-A7, single core) |
 | OS | Linux 5.10.110, BusyBox 1.27.2 |
-| RAM | 34 MB total (~7 MB free at runtime) |
+| RAM | 34 MB total (about 4-7 MB available at runtime; no swap) |
 | Flash | Winbond W25N01GV 128 MB SPI NAND |
 | Sensor | JX-F37P 2MP CMOS (1920x1080) |
 | WiFi | Realtek RTL8188FU (USB, 802.11n 2.4 GHz) |
@@ -435,15 +435,17 @@ The camera's init system (`/oem/usr/bin/RkLunch.sh`) checks for `/mnt/sdcard/lp_
 5. **Blocks** cloud endpoints in `/etc/hosts` (if cloud disabled)
 6. **Blocks** OTA endpoint (if firmware updates disabled)
 7. **Syncs** system clock via NTP
-8. **Starts** background services (web server, snapshot capture, timelapse, print listener)
-9. **Waits** up to 30s for WiFi -- if no connection, enters AP-only mode (does not start lp_app)
+8. **Starts** background services (SSH if enabled, web server, timelapse, print listener, storage cleanup)
+9. **Waits** up to 30s for WiFi -- if no connection, enters AP-only mode (does not start lp_app). In LAN only mode, the default route is then removed
 10. **Launches** the stock `lp_app` camera binary (which handles RTSP, video encoding, WiFi)
 
 The web UI is a shell-script HTTP server -- `server.sh` configures BusyBox `inetd` to listen on port 80 and spawn `handler.sh` per connection. No external web server or runtime is needed.
 
 ## Known Limitations
 
-- **No on-device video encoding** -- the RV1103 has only ~7 MB free RAM, not enough for ffmpeg
+- **No on-device video encoding** -- there is too little free RAM for ffmpeg
+- **No extra RAM from the SD card** -- the kernel has no swap support ([details](docs/hardware.md#swap-not-possible))
+- **No `rmdir`** -- the camera's BusyBox lacks it (relevant if you edit the scripts)
 - **Single-threaded web server** -- inetd spawns one handler per connection, sequentially
 - **No HTTPS** -- all traffic is plaintext (local network only)
 - **No NTFS** -- use FAT32 or exFAT SD cards
