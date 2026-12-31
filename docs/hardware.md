@@ -65,6 +65,38 @@ The program also contains `AT+VERSION?`, `AT+RTSP=`, `AT+WEBRTC=`, `AT+TOKEN=`, 
 
 The overlay switches modes by putting `AT+IR` into the input queue of `/dev/ttyS4` (`TIOCSTI`), see `src/night_mode.c`.
 
+## Auto night mode
+
+Found on 2026-12-31 for firmware 3.1.7, from the stock app's log and by disassembling `/oem/usr/sbin/lp_app`. This camera has light sensor type 1.
+
+**Reading.** ADC channel 1, 10 bits, 1.8 V reference (`/sys/bus/iio/devices/iio:device0/in_voltage1_raw`). The app computes, truncating to a whole number:
+
+```
+v    = adc * 1.8 / 1024 - 0.41        (0.41 V offset, type 1 only)
+rldr = 10 * v / (1.8 - v)             higher means darker
+```
+
+Example: adc 908 gives 19, which matched the app's log.
+
+**Switching**, checked every 2 seconds:
+
+| Sensor type | Night when above | Day when below | Raw ADC equivalent |
+|---|---|---|---|
+| 1 (this camera) | 25 | 23 | night at 973 or more, day at 946 or less |
+| 0 | 21 | 19 | not worked out |
+
+A change needs 5 readings past a limit. A reading past the opposite limit resets the count; readings between the limits do not. In night mode the IR LEDs run at PWM duty 8000 (80% of the period reported by buddy3d-local).
+
+**Adjusting.** The limits are constants in the program (`get_ambient_light_threshold`). No config key, AT command or Modbus register for them was found. Changing them would mean patching the app. An alternative, not built, is for the overlay to read the ADC itself and switch with `/tmp/night_mode day|night` using its own limits.
+
+**Checking a live reading** in Auto mode, over SSH:
+
+```bash
+grep "IRLED AUTO" /mnt/sdcard/logs/20*.log | tail -3
+```
+
+The limits and the formula were checked against the log. The 5-reading rule comes from the disassembly only and has not been timed on the camera.
+
 ## Load
 
 One-minute samples on 2026-12-31, nobody viewing.

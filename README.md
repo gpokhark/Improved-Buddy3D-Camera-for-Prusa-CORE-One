@@ -146,6 +146,18 @@ This works because `lp_app.sh` restores factory configuration files every boot b
 | **Security** | Web UI password, SSH and telnet toggles |
 | **Logs** | Log viewer for boot, web, print timelapse, and camera logs |
 
+## How Auto Night Mode Works
+
+The stock Prusa app does the switching; this overlay only selects Auto, Day or Night. In Auto it reads the camera's light sensor every 2 seconds and turns it into a darkness number (higher is darker, about 0 to 33).
+
+| Change | Condition |
+|---|---|
+| Day to night (IR LEDs on) | Above **25** for 5 readings (about 10 seconds) |
+| Night to day (IR LEDs off) | Below **23** for 5 readings |
+| No change | 23 to 25 |
+
+The gap stops the camera flickering between modes at dusk. **The limits cannot be adjusted:** they are fixed in Prusa's program, with no setting or command for them. If Auto switches at the wrong time, choose Day or Night on the Capture page. Details and formula: [docs/hardware.md](docs/hardware.md#auto-night-mode).
+
 ## Print Timelapse
 
 The camera can automatically capture a snapshot at every layer change (or at a timed interval) during a print. This works by listening for UDP metrics that the Prusa Core One can stream over your local network.
