@@ -870,8 +870,8 @@ setInterval(function(){
 <div style="margin-top:8px;font-size:.8em;color:#667">Switches immediately and is kept after a restart.</div>
 <hr class="sep">
 <form method="POST" action="/save/irbrightness">
-<div class="setting"><label>Infrared brightness: <b id="irv">${IR_LEVEL}</b>%<span class="hint">Night mode only. Min 0 (off), max 100. Prusa uses 80</span></label><input type="range" name="ir_brightness" min="0" max="100" step="5" value="${IR_LEVEL}" oninput="document.getElementById('irv').textContent=this.value"></div>
-<button type="submit" class="btn btn-outline">Save Brightness</button>
+<div class="setting"><label>Infrared brightness: <b id="irv">${IR_LEVEL}</b>%<span class="hint">Night mode only. Applies when you release the slider. Min 0 (off), max 100. Prusa uses 80</span></label><input type="range" name="ir_brightness" min="0" max="100" step="5" value="${IR_LEVEL}" oninput="document.getElementById('irv').textContent=this.value" onchange="this.form.submit()"></div>
+<noscript><button type="submit" class="btn btn-outline">Save Brightness</button></noscript>
 </form>
 <hr class="sep">
 <form method="POST" action="/save/nightlimits">

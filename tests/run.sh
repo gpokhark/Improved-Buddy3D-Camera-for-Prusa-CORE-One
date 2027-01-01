@@ -132,6 +132,7 @@ check "brightness saved" has "$SD/buddy_settings.ini" '^ir_brightness=45$'
 post /save/irbrightness ir_brightness=500
 check "bad brightness not saved" lacks "$SD/buddy_settings.ini" '=500$'
 get /capture; check "capture page has the slider" has "$T/out" 'name="ir_brightness" min="0" max="100" step="5" value="45"'
+check "releasing the slider sends it" has "$T/out" 'onchange="this.form.submit()"'
 
 post /save/security 'ssh_enabled=1'; check "ssh toggle saved" has "$SD/buddy_settings.ini" '^ssh_enabled=1$'
 post /save/settings 'lan_only=1&cloud_enabled=1&ota_updates_enabled=1'

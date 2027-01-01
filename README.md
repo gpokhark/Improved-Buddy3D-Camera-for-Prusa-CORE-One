@@ -170,7 +170,7 @@ The gap stops the camera flickering between modes at dusk. These limits are fixe
 
 ### Infrared brightness
 
-The slider on the Capture page sets the night vision LEDs from 0% (off) to 100%. Prusa's program uses 80%, which is also the slider's starting value; above that the LEDs run harder than Prusa runs them. It applies at once, only affects night mode, and is kept after a restart. In Auto mode the stock 80% may show for a few seconds after each switch to night.
+The slider on the Capture page sets the night vision LEDs from 0% (off) to 100%. Prusa's program uses 80%, which is also the slider's starting value; above that the LEDs run harder than Prusa runs them. It applies when you release the slider, only affects night mode, and is kept after a restart. In Auto mode the stock 80% may show for a few seconds after each switch to night.
 
 ### Custom limits
 
