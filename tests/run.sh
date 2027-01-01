@@ -32,6 +32,17 @@ SUPERVISE_DELAY=0 supervise "$T/sv.log" sh "$T/flaky.sh" "$T/count"
 wait
 check "supervise restarts until a clean exit" test "$(cat "$T/count")" = 3
 
+# ---------------------------------------------------- infrared brightness ---
+SETTINGS=$T/ir.ini; IR_ENABLE=$T/ir.en; IR_DUTY=$T/ir.duty
+: > "$SETTINGS"; echo 1 > "$IR_ENABLE"; echo 8000 > "$IR_DUTY"
+if apply_ir_brightness; then r=1; else r=0; fi
+check "unset brightness leaves the LEDs alone" test "$r$(cat "$IR_DUTY")" = 08000
+echo ir_brightness=35 > "$SETTINGS"; apply_ir_brightness; check "brightness applied in night" test "$(cat "$IR_DUTY")" = 3500
+echo 0 > "$IR_ENABLE"; echo 0 > "$IR_DUTY"; apply_ir_brightness; check "LEDs stay off in day" test "$(cat "$IR_DUTY")" = 0
+for bad in 101 -1 x '' 1000; do
+    if valid_ir_brightness "$bad"; then r=1; else r=0; fi; check "brightness refused: '$bad'" test $r = 0
+done
+
 # ------------------------------------------------------------- night mode ---
 SETTINGS=$T/nm.ini
 for pair in ':auto' 'ir_mode=1:auto' 'ir_mode=0:day' 'ir_mode=2:night' 'night_mode=day:day'; do
@@ -115,6 +126,12 @@ post /save/irmode night_mode=custom
 check "custom starts from the current light" has "$T/switched" '^day$'
 get /capture; check "capture page shows the reading" has "$T/out" 'Light reading now: <b>19</b>'
 check "capture page shows the limit ranges" has "$T/out" 'Min 3, max 32'
+
+post /save/irbrightness ir_brightness=45
+check "brightness saved" has "$SD/buddy_settings.ini" '^ir_brightness=45$'
+post /save/irbrightness ir_brightness=500
+check "bad brightness not saved" lacks "$SD/buddy_settings.ini" '=500$'
+get /capture; check "capture page has the slider" has "$T/out" 'name="ir_brightness" min="0" max="100" step="5" value="45"'
 
 post /save/security 'ssh_enabled=1'; check "ssh toggle saved" has "$SD/buddy_settings.ini" '^ssh_enabled=1$'
 post /save/settings 'lan_only=1&cloud_enabled=1&ota_updates_enabled=1'

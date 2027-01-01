@@ -118,7 +118,7 @@ while IFS='=' read -r key val; do
         ota_updates_enabled) ;; # handled separately below
         timelapse_enabled|timelapse_interval) ;; # handled separately below
         telnet_enabled|ssh_enabled|lan_only|web_username|web_password) ;; # handled separately below
-        night_mode|ir_mode|night_above|night_below) ;; # handled separately below
+        night_mode|ir_mode|night_above|night_below|ir_brightness) ;; # handled separately below
         pt_*) ;; # print timelapse settings, handled by the binary
         ip_mode|static_ip|static_mask|static_gateway|static_dns) ;; # handled separately below
         ntp_server) ;; # handled separately below
@@ -356,11 +356,14 @@ if [ -f "$SD/bin/night_mode" ]; then
     cp "$SD/bin/night_mode" /tmp/night_mode && chmod +x /tmp/night_mode
 fi
 
-# Custom night mode limits (idle unless night_mode=custom)
+# Custom night mode limits and infrared brightness (idle unless either is set)
 (
     sleep 20
     while true; do
-        if night_auto_step; then sleep 2; else sleep 10; fi
+        WAIT=10
+        night_auto_step && WAIT=2
+        apply_ir_brightness && WAIT=2
+        sleep $WAIT
     done
 ) &
 

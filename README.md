@@ -146,6 +146,16 @@ This works because `lp_app.sh` restores factory configuration files every boot b
 | **Security** | Web UI password, SSH and telnet toggles |
 | **Logs** | Log viewer for boot, web, print timelapse, and camera logs |
 
+## Camera Lights
+
+| Light | Meaning |
+|---|---|
+| 2 green, blinking about every 2 seconds | Normal operation (observed on firmware 3.1.7) |
+| 2 green, another pattern | Prusa's program also signals WiFi connecting, WiFi lost and QR scanning. The patterns themselves have not been recorded |
+| Infrared LEDs (believed to be the other 4 lights) | Night vision. On in night mode, off in day mode; see [Infrared brightness](#infrared-brightness) |
+
+The green status lights are controlled by Prusa's program and cannot be changed from the web page. Wiring details: [docs/hardware.md](docs/hardware.md#lights).
+
 ## How Auto Night Mode Works
 
 The stock Prusa app does the switching; this overlay only selects Auto, Day or Night. In Auto it reads the camera's light sensor every 2 seconds and turns it into a darkness number (higher is darker, about 0 to 33).
@@ -157,6 +167,10 @@ The stock Prusa app does the switching; this overlay only selects Auto, Day or N
 | No change | 23 to 25 |
 
 The gap stops the camera flickering between modes at dusk. These limits are fixed in Prusa's program.
+
+### Infrared brightness
+
+The slider on the Capture page sets the night vision LEDs from 0% (off) to 100%. Prusa's program uses 80%, which is also the slider's starting value; above that the LEDs run harder than Prusa runs them. It applies at once, only affects night mode, and is kept after a restart. In Auto mode the stock 80% may show for a few seconds after each switch to night.
 
 ### Custom limits
 

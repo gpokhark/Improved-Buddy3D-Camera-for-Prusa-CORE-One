@@ -65,6 +65,17 @@ The program also contains `AT+VERSION?`, `AT+RTSP=`, `AT+WEBRTC=`, `AT+TOKEN=`, 
 
 The overlay switches modes by putting `AT+IR` into the input queue of `/dev/ttyS4` (`TIOCSTI`), see `src/night_mode.c`.
 
+## Lights
+
+| Light | Control | Behaviour |
+|---|---|---|
+| 2 green status LEDs | GPIO 56 | Driven by `lp_app`: blinks about every 2 seconds in normal operation (sampled on the camera), with other patterns for WiFi connecting, WiFi lost and QR scanning (named in the program) |
+| Infrared LEDs (believed to be the other 4 on the front, not confirmed by looking) | GPIO 55 enables, PWM 7 (`/sys/class/pwm/pwmchip7/pwm0`, period 10000) sets brightness | Day: GPIO 55 = 0, duty 0. Night: GPIO 55 = 1, duty 8000 (80%) |
+
+The GPIO numbers match those found by [buddy3d-local](https://github.com/shmuelzon/buddy3d-local). The camera also uses GPIO 34 and 53 for WiFi power: do not touch them.
+
+The overlay's **Infrared brightness** setting (`ir_brightness`, 0 to 100) rewrites the PWM duty while GPIO 55 is on, because `lp_app` sets 8000 at each switch to night. The status LEDs are not controlled by the overlay.
+
 ## Auto night mode
 
 Found on 2026-12-31 for firmware 3.1.7, from the stock app's log and by disassembling `/oem/usr/sbin/lp_app`. This camera has light sensor type 1.

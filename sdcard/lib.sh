@@ -187,6 +187,33 @@ night_first_choice() {
     if [ "$(light_level || echo 0)" -gt "$(night_limit night_above 25)" ]; then echo night; else echo day; fi
 }
 
+# ------------------------------------------------- infrared brightness ---
+IR_ENABLE=/sys/class/gpio/gpio55/value
+IR_DUTY=/sys/class/pwm/pwmchip7/pwm0/duty_cycle
+IR_PERIOD=10000
+
+# The saved percentage, or nothing to leave the stock app's 80% alone.
+ir_brightness_setting() {
+    _ib=$(grep '^ir_brightness=' "$SETTINGS" 2>/dev/null | tail -1 | cut -d= -f2 | tr -d '\r')
+    valid_ir_brightness "$_ib" && echo "$_ib"
+}
+
+valid_ir_brightness() {
+    case "$1" in ''|*[!0-9]*) return 1 ;; esac
+    [ ${#1} -le 3 ] && [ "$1" -le 100 ]
+}
+
+# Set the LEDs to the saved level while the camera has them enabled. The stock
+# app resets the level each time it switches to night. Returns 1 if unset.
+apply_ir_brightness() {
+    _ai=$(ir_brightness_setting)
+    [ -n "$_ai" ] || return 1
+    [ "$(cat "$IR_ENABLE" 2>/dev/null)" = 1 ] || return 0
+    _ai=$((_ai * IR_PERIOD / 100))
+    [ "$(cat "$IR_DUTY" 2>/dev/null)" = "$_ai" ] || echo "$_ai" 2>/dev/null > "$IR_DUTY"
+    return 0
+}
+
 # One reading. Returns 1 when custom is not selected. State is kept in NA_*.
 night_auto_step() {
     if [ "$(night_mode_setting)" != custom ]; then

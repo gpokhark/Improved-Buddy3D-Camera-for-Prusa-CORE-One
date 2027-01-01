@@ -834,6 +834,8 @@ HTMLEOF
     NIGHT_BELOW=$(night_limit night_below 23)
     LIGHT_NOW=$(light_level || echo "unknown")
     NIGHT_NOW=$(night_mode_current)
+    IR_LEVEL=$(ir_brightness_setting)
+    [ -n "$IR_LEVEL" ] || IR_LEVEL=80
     LIMIT_ERROR=""
     case "$QUERY_STRING" in *error=limits*) LIMIT_ERROR="Not saved: use whole numbers from 1 to 32, with Night above at least 2 higher than Day below." ;; esac
 
@@ -866,6 +868,11 @@ setInterval(function(){
 <button type="submit" name="night_mode" value="custom" class="btn ${IR_CUSTOM_CLASS}">Custom</button>
 </form>
 <div style="margin-top:8px;font-size:.8em;color:#667">Switches immediately and is kept after a restart.</div>
+<hr class="sep">
+<form method="POST" action="/save/irbrightness">
+<div class="setting"><label>Infrared brightness: <b id="irv">${IR_LEVEL}</b>%<span class="hint">Night mode only. Min 0 (off), max 100. Prusa uses 80</span></label><input type="range" name="ir_brightness" min="0" max="100" step="5" value="${IR_LEVEL}" oninput="document.getElementById('irv').textContent=this.value"></div>
+<button type="submit" class="btn btn-outline">Save Brightness</button>
+</form>
 <hr class="sep">
 <form method="POST" action="/save/nightlimits">
 <div class="setting"><label>Night above<span class="hint">Custom mode turns night on above this. Min 3, max 32</span></label><input type="number" name="night_above" min="3" max="32" value="${NIGHT_ABOVE}"></div>
@@ -1058,6 +1065,24 @@ HTMLEOF
         *) SAVE_FAILED=1 ;;
     esac
     sync
+    save_redirect "/capture"
+    ;;
+
+# ---- SAVE INFRARED BRIGHTNESS ----
+/save/irbrightness)
+    LEVEL=$(get_field ir_brightness)
+    SAVE_FAILED=0
+    if valid_ir_brightness "$LEVEL"; then
+        _had_banner=""
+        [ -f /tmp/buddy_settings_changed ] && _had_banner=1
+        update_setting ir_brightness "$LEVEL" || SAVE_FAILED=1
+        # Applied at once, so no restart is needed
+        apply_ir_brightness
+        [ -n "$_had_banner" ] || rm -f /tmp/buddy_settings_changed
+        sync
+    else
+        SAVE_FAILED=1
+    fi
     save_redirect "/capture"
     ;;
 
