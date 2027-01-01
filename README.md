@@ -39,7 +39,10 @@ A CORE One Buddy3D camera (hardware `NB.1.1.0`) with Prusa firmware `3.1.7` and 
 | RAM | 34 MB total (about 4-7 MB available at runtime; no swap) |
 | Flash | Winbond W25N01GV 128 MB SPI NAND |
 | Sensor | JX-F37P 2MP CMOS (1920x1080) |
+| Field of view | About 85° horizontal, 50° vertical, 95° diagonal (measured, see below) |
 | WiFi | Realtek RTL8188FU (USB, 802.11n 2.4 GHz) |
+
+Prusa's product and help pages do not list the field of view. These figures were estimated from one 1920x1080 snapshot of a Letter-size ArUco marker sheet lying flat, 73.5 cm from the lens. Lens distortion is not well determined by that photo, so treat them as approximate: fits with different lens models gave 77-90° horizontal, 48-52° vertical and 85-103° diagonal.
 
 ## Quick Start
 
