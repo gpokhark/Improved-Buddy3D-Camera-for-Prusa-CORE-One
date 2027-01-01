@@ -27,7 +27,7 @@ A set of SD card files that replace the cloud-dependent behavior of the **Prusa 
 
 ## Tested On
 
-A CORE One Buddy3D camera (hardware `NB.1.1.0`) with Prusa firmware `3.1.7` and an exFAT card. Confirmed on 2026-12-31: web UI, live preview, `/still.jpg`, RTSP video, night mode buttons and SSH. Not yet confirmed on a camera: LAN only mode, restart of the print timelapse listener, and print timelapse itself.
+A CORE One Buddy3D camera (hardware `NB.1.1.0`) with Prusa firmware `3.1.7` and an exFAT card. Confirmed on 2026-12-31: web UI, live preview, `/still.jpg`, RTSP video, night mode buttons, custom night limits, automatic restart after the camera app is killed, and SSH. Not yet confirmed on a camera: LAN only mode, restart of the print timelapse listener, and print timelapse itself.
 
 ## Hardware
 
@@ -160,7 +160,7 @@ The gap stops the camera flickering between modes at dusk. These limits are fixe
 
 ### Custom limits
 
-To switch at different light levels, set **Night above** and **Day below** on the Capture page and choose **Custom**. The page shows the current light reading, so you can pick limits from what you see by day and at dusk. Use whole numbers from 1 to 32 with a gap of at least 2.
+To switch at different light levels, set **Night above** and **Day below** on the Capture page and choose **Custom**. The page shows the current light reading, so you can pick limits from what you see by day and at dusk. Use whole numbers: 3 to 32 for Night above and 1 to 30 for Day below, at least 2 apart.
 
 In Custom mode the overlay holds Prusa's program in Day or Night and does the switching itself, the same way (a reading every 2 seconds, 5 readings to switch), so the two never compete. The Prusa app will show Day or Night, and a change made there or with the camera button is undone within seconds. Select another mode to hand control back. Details: [docs/hardware.md](docs/hardware.md#auto-night-mode).
 
