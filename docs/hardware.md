@@ -99,6 +99,14 @@ grep "IRLED AUTO" /mnt/sdcard/logs/20*.log | tail -3
 
 The limits and the formula were checked against the log. The 5-reading rule comes from the disassembly only and has not been timed on the camera.
 
+## Running out of memory
+
+On 2026-12-31, about 12 minutes after boot, the kernel's out-of-memory killer killed `lp_app` (about 10 MB resident), which stopped the RTSP stream. A preview capture and several web requests were running; no single process stood out. SSH and the web server kept working.
+
+Since then: `lp_app`, `wpa_supplicant` and `udhcpc` have `oom_score_adj` -900, the overlay's processes 500 and a preview capture 900. Captures are skipped below 2500 kB available. If `lp_app` dies from a signal more than 300 seconds after boot, the camera reboots. Both were tested on the camera: after `kill -9` of `lp_app`, the camera rebooted and the stream returned 22 seconds later. Look for `Restarting the camera` in `logs/buddy_boot.log`.
+
+The camera has no `pidof`.
+
 ## Load
 
 One-minute samples on 2026-12-31, nobody viewing.

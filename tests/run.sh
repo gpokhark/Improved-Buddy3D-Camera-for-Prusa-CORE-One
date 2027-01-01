@@ -59,6 +59,19 @@ echo night_mode=auto > "$SETTINGS"; : > "$T/nm.log"
 if night_auto_step; then r=1; else r=0; fi
 check "loop is idle outside custom" test "$r$(wc -c < "$T/nm.log" | tr -d ' ')" = 00
 
+for c in '137 700 yes' '139 301 yes' '137 200 no' '0 700 no' '1 700 no'; do
+    set -- $c
+    if should_restart_camera $1 $2; then r=yes; else r=no; fi
+    check "restart after exit $1 at ${2}s: $3" test $r = $3
+done
+MEMINFO=$T/meminfo
+echo 'MemAvailable:    1800 kB' > "$MEMINFO"; check "low memory detected" low_memory
+echo 'MemAvailable:    4600 kB' > "$MEMINFO"
+if low_memory; then r=1; else r=0; fi; check "normal memory is not low" test $r = 0
+
+PROC=$T/proc; mkdir -p "$PROC/12" "$PROC/34"; echo wpa_supplicant > "$PROC/12/comm"; echo sh > "$PROC/34/comm"
+check "process found by name" test "$(pids_named wpa_supplicant)" = 12
+
 # ------------------------------------------------------------ web handler ---
 SD=$T/sd; TMP=$T/tmp
 mkdir -p "$SD/snapshots" "$SD/timelapse/s1" "$SD/logs" "$TMP"
@@ -101,6 +114,7 @@ check "refused limits not saved" lacks "$SD/buddy_settings.ini" '=40$'
 post /save/irmode night_mode=custom
 check "custom starts from the current light" has "$T/switched" '^day$'
 get /capture; check "capture page shows the reading" has "$T/out" 'Light reading now: <b>19</b>'
+check "capture page shows the limit ranges" has "$T/out" 'Min 3, max 32'
 
 post /save/security 'ssh_enabled=1'; check "ssh toggle saved" has "$SD/buddy_settings.ini" '^ssh_enabled=1$'
 post /save/settings 'lan_only=1&cloud_enabled=1&ota_updates_enabled=1'

@@ -26,6 +26,9 @@ log_err() {
 
 . $SD/lib.sh
 
+# Everything started from here is killed before the video app if memory runs out
+set_oom_score 500 $$
+
 log "=========================================="
 log "Buddy3D boot script starting"
 log "=========================================="
@@ -592,5 +595,13 @@ fi
 
 log "Starting lp_app (main camera application)"
 sync
-lp_app --noshell --log2file $SD/logs
-log_err "lp_app exited unexpectedly (exit code: $?)"
+# WiFi carries the stream, so protect it along with the video app
+for PID in $(pids_named wpa_supplicant) $(pids_named udhcpc); do set_oom_score -900 "$PID"; done
+(set_oom_score -900 self; exec lp_app --noshell --log2file $SD/logs)
+RC=$?
+log_err "lp_app exited unexpectedly (exit code: $RC)"
+if should_restart_camera "$RC" "$(cut -d. -f1 /proc/uptime)"; then
+    log_err "Restarting the camera to recover the video stream"
+    sync
+    reboot -f
+fi

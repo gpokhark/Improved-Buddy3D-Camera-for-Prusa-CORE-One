@@ -477,6 +477,7 @@ The web UI is a shell-script HTTP server -- `server.sh` configures BusyBox `inet
 - **Single-threaded web server** -- inetd spawns one handler per connection, sequentially
 - **No HTTPS** -- all traffic is plaintext (local network only)
 - **No NTFS** -- use FAT32 or exFAT SD cards
+- **Low memory** -- the video stream gets priority: Linux kills the overlay's programs before the camera app, and preview captures pause when less than 2.5 MB is available. If the camera app is still killed or crashes more than 5 minutes after startup, the camera restarts itself
 - **Night mode after restart** -- the choice saved on the web page wins over changes made in the Prusa app or with the camera button
 - **No execute bit on FAT32/exFAT** -- all scripts are invoked via `sh /path/to/script.sh`; binaries are copied to `/tmp` and `chmod +x`'d at runtime
 

@@ -48,9 +48,43 @@ print_busy() {
     esac
 }
 
+# ------------------------------------------------------ memory priority ---
+# The RTSP stream is served by lp_app. When memory runs out, Linux kills the
+# process with the highest score, so lp_app gets a low one and the rest high.
+MEMINFO=/proc/meminfo
+MIN_CAPTURE_KB=2500
+
+PROC=/proc
+
+# The camera has no pidof
+pids_named() {
+    for _pn in "$PROC"/[0-9]*; do
+        [ "$(cat "$_pn/comm" 2>/dev/null)" = "$1" ] && echo "${_pn##*/}"
+    done
+}
+
+# set_oom_score <-1000..1000> <pid|self>
+set_oom_score() {
+    echo "$1" 2>/dev/null > "/proc/$2/oom_score_adj"
+}
+
+low_memory() {
+    _lm=$(grep '^MemAvailable:' "$MEMINFO" 2>/dev/null | tr -dc '0-9')
+    [ -n "$_lm" ] && [ "$_lm" -lt "$MIN_CAPTURE_KB" ]
+}
+
+# should_restart_camera <lp_app exit code> <uptime seconds>
+# Only when killed or crashed (a signal), never on a normal exit such as before
+# a firmware update, and not soon after boot, which would loop.
+should_restart_camera() {
+    [ "$1" -gt 128 ] && [ "$2" -ge 300 ]
+}
+
 # grab_snapshot <output file> [seconds to wait for the lock]
 grab_snapshot() {
     [ -x "$SNAP_GRABBER" ] || return 1
+    # A capture needs memory the video stream may be using; keep the old frame
+    low_memory && return 1
     _gs_wait=${2:-0}
     # A capture takes seconds, so an old lock was left by a killed process
     [ -d "$SNAP_LOCK" ] && [ "$(file_age "$SNAP_LOCK")" -gt 20 ] && rm -rf "$SNAP_LOCK"
@@ -59,7 +93,8 @@ grab_snapshot() {
         sleep 1
         _gs_wait=$((_gs_wait - 1))
     done
-    LD_LIBRARY_PATH=/tmp "$SNAP_GRABBER" "$1" >/dev/null 2>&1 &
+    # If memory runs out anyway, the capture is the first thing to be killed
+    (set_oom_score 900 self; LD_LIBRARY_PATH=/tmp exec "$SNAP_GRABBER" "$1") >/dev/null 2>&1 &
     _gs_pid=$!
     _gs_run=0
     while [ $_gs_run -lt 10 ] && kill -0 $_gs_pid 2>/dev/null; do

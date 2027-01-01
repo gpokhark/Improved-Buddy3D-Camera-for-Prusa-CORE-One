@@ -868,12 +868,12 @@ setInterval(function(){
 <div style="margin-top:8px;font-size:.8em;color:#667">Switches immediately and is kept after a restart.</div>
 <hr class="sep">
 <form method="POST" action="/save/nightlimits">
-<div class="setting"><label>Night above<span class="hint">Custom mode turns night on above this</span></label><input type="number" name="night_above" min="3" max="32" value="${NIGHT_ABOVE}"></div>
-<div class="setting"><label>Day below<span class="hint">and back to day below this</span></label><input type="number" name="night_below" min="1" max="30" value="${NIGHT_BELOW}"></div>
+<div class="setting"><label>Night above<span class="hint">Custom mode turns night on above this. Min 3, max 32</span></label><input type="number" name="night_above" min="3" max="32" value="${NIGHT_ABOVE}"></div>
+<div class="setting"><label>Day below<span class="hint">and back to day below this. Min 1, max 30</span></label><input type="number" name="night_below" min="1" max="30" value="${NIGHT_BELOW}"></div>
 <button type="submit" class="btn btn-outline">Save Limits</button>
 </form>
 <div style="margin-top:8px;font-size:.8em;color:#d98">${LIMIT_ERROR}</div>
-<div style="margin-top:8px;font-size:.8em;color:#667">Light reading now: <b>${LIGHT_NOW}</b> (higher is darker). Camera is in <b>${NIGHT_NOW}</b> mode. Auto uses 25 and 23.</div>
+<div style="margin-top:8px;font-size:.8em;color:#667">Light reading now: <b>${LIGHT_NOW}</b> (scale: min 0, brightest, to max 33, darkest). Night above must be at least 2 higher than Day below. Camera is in <b>${NIGHT_NOW}</b> mode. Auto uses 25 and 23.</div>
 </div>
 
 <div class="card">
